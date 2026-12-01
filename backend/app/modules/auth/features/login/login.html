@@ -1,19 +1,26 @@
 {% extends "site/templates/base.html" %}
+{% from "site/templates/messages.html" import form_error_notices %}
 {% set current_page = "login" %}
 
 {% block title %}Вход — Donseller{% endblock %}
 
-{# Форма уходит на этот же сайт. Её приём и проверки — на шаге входа #}
+{# Форма уходит на этот же сайт с CSRF-токеном. Ошибка входа одна для
+   «нет такого email» и «неверный пароль» #}
 {% block content %}
   <section class="auth-card" aria-labelledby="login-title">
     <h1 class="auth-card__title" id="login-title">Вход</h1>
     <form class="form" method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      {{ form_error_notices(form_errors) }}
       <div class="form-field">
         <label class="form-field__label" for="email">Email</label>
-        <input class="form-field__input" id="email" name="email" type="email" autocomplete="username" maxlength="320" required />
+        <input class="form-field__input" id="email" name="email" type="email" autocomplete="username" maxlength="320" required value="{{ form.email or '' }}" />
       </div>
       <div class="form-field">
-        <label class="form-field__label" for="password">Пароль</label>
+        <div class="form-field__label-row">
+          <label class="form-field__label" for="password">Пароль</label>
+          <a class="form-field__link" href="/password-reset">Забыли пароль?</a>
+        </div>
         <input class="form-field__input" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required />
       </div>
       <button class="button button--primary button--full-width" type="submit">Войти</button>

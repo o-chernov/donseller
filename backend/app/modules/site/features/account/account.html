@@ -1,4 +1,5 @@
 {% extends "site/templates/base.html" %}
+{% set current_page = "account" %}
 
 {% block title %}Личный кабинет — Donseller{% endblock %}
 
@@ -6,20 +7,45 @@
   <meta name="robots" content="noindex" />
 {% endblock %}
 
-{# Выход — форма POST, а не ссылка: GET-ссылку может открыть чужой сайт
-   или предзагрузить браузер. Приём формы — на шаге входа #}
-{% block navigation %}
-  <a class="site-navigation__link" href="/account" aria-current="page">Кабинет</a>
-  <form class="logout-form" method="post" action="/logout">
-    <button class="button button--secondary button--small" type="submit">Выйти</button>
-  </form>
-{% endblock %}
-
 {% block content %}
   <section class="account">
     <h1 class="account__title">Личный кабинет</h1>
+
+    {% if notice == "password_changed" %}
+      <p class="notice notice--success" role="status">Пароль изменён. Входы на других устройствах завершены.</p>
+    {% elif notice == "confirmation_sent" %}
+      <p class="notice notice--success" role="status">Отправляем письмо на {{ current_user.email }} — оно придёт в течение нескольких минут.</p>
+    {% elif notice == "resend_limited" %}
+      <p class="notice notice--error" role="alert">Писем было слишком много. Попробуйте через 15 минут.</p>
+    {% endif %}
+
+    {# Пока email не подтверждён — напоминание и кнопка повторного письма #}
+    {% if not current_user.is_email_verified %}
+      <div class="notice notice--info">
+        <div>
+          <p>Подтвердите email: мы отправили письмо со ссылкой на {{ current_user.email }}.</p>
+          <form class="inline-form" method="post" action="/confirm-email/resend">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button class="button-link" type="submit">Отправить ещё раз</button>
+          </form>
+        </div>
+      </div>
+    {% endif %}
+
     <div class="account__panel">
-      <p>Скоро здесь появятся новые разделы.</p>
+      <dl class="account__details">
+        <div>
+          <dt class="account__detail-label">Email</dt>
+          <dd class="account__detail-value">{{ current_user.email }}</dd>
+        </div>
+        <div>
+          <dt class="account__detail-label">Роль</dt>
+          <dd class="account__detail-value">
+            <span class="role-badge">{% if current_user.role == "seller" %}Продавец{% else %}Покупатель{% endif %}</span>
+          </dd>
+        </div>
+      </dl>
+      <p class="account__soon">Скоро здесь появятся новые разделы.</p>
     </div>
   </section>
 {% endblock %}

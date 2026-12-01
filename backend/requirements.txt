@@ -1,6 +1,7 @@
 # Веб-фреймворк и сервер
 fastapi==0.143.0
 uvicorn[standard]==0.54.0       # uvloop и httptools на Linux, быстрый --reload
+python-multipart==0.0.34        # разбор HTML-форм (Form): без него приложение не запустится
 
 # Настройки и валидация
 pydantic-settings==2.15.0       # конфиг из .env

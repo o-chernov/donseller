@@ -50,6 +50,46 @@ services:
       # В первые 30 с проверка каждые 2 с: при деплое сервер быстрее видит healthy
       start_interval: 2s
 
+  # Фоновые задачи Celery: письма (подтверждение email, сброс пароля).
+  # Тот же образ, что у app. Свой entrypoint — без миграций: их применяет
+  # только app, иначе alembic запускался бы в двух контейнерах сразу.
+  # entrypoint в compose отменяет и CMD образа
+  worker:
+    image: ${DONSELLER_IMAGE:?set DONSELLER_IMAGE in .env}
+    restart: unless-stopped
+    user: "10001:10001"
+    env_file: .env
+    entrypoint: ["celery", "-A", "app.worker:celery_app", "worker", "--loglevel", "INFO", "--concurrency", "1"]
+
+    # db — база, mq — RabbitMQ, default — выход в интернет к почтовому серверу (SMTP).
+    # Портов наружу нет
+    networks: [default, db, mq]
+
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    init: true
+    mem_limit: 256m
+
+  # Расписание Celery: раз в 5 секунд запускает перенос событий из таблицы
+  # outbox_events в очередь. Нужна только сеть mq. Файл расписания — в /tmp:
+  # остальная файловая система только для чтения
+  beat:
+    image: ${DONSELLER_IMAGE:?set DONSELLER_IMAGE in .env}
+    restart: unless-stopped
+    user: "10001:10001"
+    env_file: .env
+    entrypoint: ["celery", "-A", "app.worker:celery_app", "beat", "--loglevel", "INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    networks: [mq]
+
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    init: true
+    mem_limit: 160m
+
   # Очередь фоновых задач (Celery). Приложение при старте от неё не зависит
   # (depends_on нет): если RabbitMQ не поднимется, сайт продолжит работать
   rabbitmq:

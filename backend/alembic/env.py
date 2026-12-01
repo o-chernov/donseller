@@ -6,9 +6,14 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
-import app.modules.test.domain.user
-
-
+# Модели всех модулей — для автогенерации миграций. Новая таблица —
+# новый импорт здесь
+import app.core.outbox
+import app.modules.auth.domain.login_attempt
+import app.modules.auth.domain.password_reset_token
+import app.modules.auth.domain.personal_data_consent
+import app.modules.auth.domain.user
+import app.modules.auth.domain.user_session
 from app.core.database import Base
 from app.core.settings import settings
 

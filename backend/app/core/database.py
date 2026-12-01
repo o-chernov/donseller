@@ -1,5 +1,6 @@
 import enum
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
 
@@ -7,6 +8,7 @@ from fastapi import Depends
 from sqlalchemy import DateTime, Enum, MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from app.core.settings import settings
 
@@ -53,3 +55,16 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_db)]
+
+
+# Сессия базы для фоновых задач воркера. Celery синхронный: задача запускает
+# async-код через asyncio.run, и у каждого запуска свой цикл событий. Поэтому
+# и движок свой, без пула (NullPool), и закрывается в конце запуска
+@asynccontextmanager
+async def worker_session() -> AsyncGenerator[AsyncSession]:
+    worker_engine = create_async_engine(settings.SQLALCHEMY_DATABASE_URL, poolclass=NullPool)
+    try:
+        async with async_sessionmaker(worker_engine, expire_on_commit=False)() as session:
+            yield session
+    finally:
+        await worker_engine.dispose()

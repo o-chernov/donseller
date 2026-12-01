@@ -1,0 +1,21 @@
+{% extends "site/templates/base.html" %}
+
+{% block title %}Подтверждение email — Donseller{% endblock %}
+
+{% block meta %}
+  <meta name="robots" content="noindex" />
+{% endblock %}
+
+{# Итог перехода по ссылке из письма. Кабинет без входа сам отправит на вход #}
+{% block content %}
+  <section class="auth-card" aria-labelledby="confirm-email-title">
+    {% if confirmed %}
+      <h1 class="auth-card__title" id="confirm-email-title">Email подтверждён</h1>
+      <p class="auth-card__text">Спасибо! Теперь важные письма будут приходить на этот адрес.</p>
+    {% else %}
+      <h1 class="auth-card__title" id="confirm-email-title">Ссылка устарела</h1>
+      <p class="auth-card__text">Ссылка неверна или срок её действия истёк. Войдите и нажмите «Отправить ещё раз» в кабинете — придёт новое письмо.</p>
+    {% endif %}
+    <a class="button button--primary button--full-width" href="/account">Перейти в кабинет</a>
+  </section>
+{% endblock %}

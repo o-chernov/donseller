@@ -4,9 +4,9 @@
 
 ## Что в репозитории
 
-- `backend/` — приложение на FastAPI: PostgreSQL, SQLAlchemy, Alembic, шаблоны Jinja2.
+- `backend/` — приложение на FastAPI: PostgreSQL, SQLAlchemy, Alembic, шаблоны Jinja2, фоновые задачи Celery (письма).
 - `Dockerfile`, `entrypoint.prod.sh` — образ приложения.
-- `deploy/` — продовый compose, конфиг nginx и шаблон переменных окружения.
+- `deploy/` — продовый compose (приложение, воркер и расписание Celery, RabbitMQ), конфиг nginx и шаблон переменных окружения.
 - `.github/workflows/ci-cd.yml` — сборка образа и выкладка на сервер.
 
 ## Ветки

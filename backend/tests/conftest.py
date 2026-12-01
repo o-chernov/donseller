@@ -1,0 +1,185 @@
+import asyncio
+import os
+from collections.abc import Iterator
+from html.parser import HTMLParser
+
+import asyncpg
+import pytest
+from dotenv import dotenv_values
+from sqlalchemy.engine import make_url
+
+# Тесты работают с отдельной базой donseller_test на том же сервере PostgreSQL,
+# что и локальная база из .env. Адрес подменяем до импорта приложения:
+# движок базы создаётся при импорте
+TEST_DATABASE_NAME = "donseller_test"
+_local_database_url = make_url(dotenv_values(".env")["DATABASE_URL"])
+_test_database_url = _local_database_url.set(database=TEST_DATABASE_NAME)
+os.environ["DATABASE_URL"] = _test_database_url.render_as_string(hide_password=False)
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.core.database import worker_session  # noqa: E402
+from app.main import app  # noqa: E402
+from app.modules.auth.features.confirm_email.router import (  # noqa: E402
+    CONFIRMATION_RESENDS_PER_USER,
+)
+from app.modules.auth.features.login.router import LOGIN_ATTEMPTS_PER_IP  # noqa: E402
+from app.modules.auth.features.password_reset.router import (  # noqa: E402
+    PASSWORD_RESET_REQUESTS_PER_IP,
+)
+from app.modules.auth.features.password_reset.service import (  # noqa: E402
+    PASSWORD_RESET_EMAILS_PER_ADDRESS,
+)
+from app.modules.auth.features.register.router import (  # noqa: E402
+    REGISTRATION_ATTEMPTS_PER_IP,
+)
+
+APPLICATION_TABLES = (
+    "outbox_events",
+    "password_reset_tokens",
+    "personal_data_consents",
+    "user_sessions",
+    "login_attempts",
+    "users",
+)
+RATE_LIMITERS = (
+    CONFIRMATION_RESENDS_PER_USER,
+    LOGIN_ATTEMPTS_PER_IP,
+    PASSWORD_RESET_REQUESTS_PER_IP,
+    PASSWORD_RESET_EMAILS_PER_ADDRESS,
+    REGISTRATION_ATTEMPTS_PER_IP,
+)
+
+# Пароль, которого нет в списке популярных
+GOOD_PASSWORD = "lantern-orange-2026"
+
+
+# База для тестов создаётся заново на каждый прогон, схема — миграциями:
+# так тесты проверяют и саму миграцию
+async def _recreate_test_database() -> None:
+    admin_url = _local_database_url.set(database="postgres")
+    connection = await asyncpg.connect(admin_url.render_as_string(hide_password=False))
+    try:
+        await connection.execute(f'DROP DATABASE IF EXISTS "{TEST_DATABASE_NAME}" WITH (FORCE)')
+        await connection.execute(f'CREATE DATABASE "{TEST_DATABASE_NAME}"')
+    finally:
+        await connection.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def test_database() -> None:
+    asyncio.run(_recreate_test_database())
+    command.upgrade(Config("alembic.ini"), "head")
+
+
+async def _truncate_tables() -> None:
+    async with worker_session() as session:
+        await session.execute(text(f"TRUNCATE {', '.join(APPLICATION_TABLES)} CASCADE"))
+        await session.commit()
+
+
+# Каждый тест — с пустыми таблицами и обнулёнными лимитами
+@pytest.fixture(autouse=True)
+def clean_state() -> None:
+    asyncio.run(_truncate_tables())
+    for limiter in RATE_LIMITERS:
+        limiter.reset()
+
+
+# https: cookie с префиксом __Host- клиент, как и браузер, шлёт только по HTTPS
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with TestClient(app, base_url="https://testserver") as test_client:
+        yield test_client
+
+
+# Собирает со страницы атрибуты форм, полей, ссылок и meta-тегов
+class PageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.forms: list[dict[str, str | None]] = []
+        self.inputs: list[dict[str, str | None]] = []
+        self.links: list[str | None] = []
+        self.metas: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "form":
+            self.forms.append(attributes)
+        elif tag == "input":
+            self.inputs.append(attributes)
+        elif tag == "a":
+            self.links.append(attributes.get("href"))
+        elif tag == "meta":
+            self.metas.append(attributes)
+
+
+def parse_page(html: str) -> PageParser:
+    page = PageParser()
+    page.feed(html)
+    return page
+
+
+def find_input(page: PageParser, name: str) -> dict[str, str | None]:
+    return next(field for field in page.inputs if field.get("name") == name)
+
+
+def has_post_form(page: PageParser, action: str) -> bool:
+    return any(
+        form.get("method") == "post" and form.get("action") == action for form in page.forms
+    )
+
+
+# CSRF-токен со страницы с формой (cookie клиент запоминает сам)
+def csrf_token_from(client: TestClient, path: str) -> str:
+    page = parse_page(client.get(path).text)
+    token = find_input(page, "csrf_token")["value"]
+    assert token
+    return token
+
+
+def register(
+    client: TestClient,
+    email: str = "ivan@example.com",
+    password: str = GOOD_PASSWORD,
+    role: str = "seller",
+    consent: bool = True,
+):
+    form = {
+        "email": email,
+        "password": password,
+        "role": role,
+        "csrf_token": csrf_token_from(client, "/register"),
+    }
+    if consent:
+        form["personal_data_consent"] = "yes"
+    return client.post("/register", data=form, follow_redirects=False)
+
+
+def log_in(client: TestClient, email: str = "ivan@example.com", password: str = GOOD_PASSWORD):
+    form = {"email": email, "password": password, "csrf_token": csrf_token_from(client, "/login")}
+    return client.post("/login", data=form, follow_redirects=False)
+
+
+def log_out(client: TestClient):
+    form = {"csrf_token": csrf_token_from(client, "/account")}
+    return client.post("/logout", data=form, follow_redirects=False)
+
+
+# Запрос к тестовой базе из теста (у теста нет своего цикла событий)
+def query(statement: str, **parameters: object) -> list:
+    async def run() -> list:
+        async with worker_session() as session:
+            result = await session.execute(text(statement), parameters)
+            rows = list(result.mappings()) if result.returns_rows else []
+            await session.commit()
+            return rows
+
+    return asyncio.run(run())
+
+
+def set_cookie_headers(response) -> list[str]:
+    return response.headers.get_list("set-cookie")

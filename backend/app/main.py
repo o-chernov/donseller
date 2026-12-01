@@ -8,10 +8,14 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from app.core.cookies import PendingCookiesMiddleware
 from app.core.database import SessionDep, engine
 from app.core.settings import settings
 from app.modules.auth.dependencies import LoginRequired
+from app.modules.auth.features.confirm_email.router import router as confirm_email_router
 from app.modules.auth.features.login.router import router as login_router
+from app.modules.auth.features.logout.router import router as logout_router
+from app.modules.auth.features.password_reset.router import router as password_reset_router
 from app.modules.auth.features.register.router import router as register_router
 from app.modules.site.features.account.router import router as account_router
 from app.modules.site.features.home.router import router as home_router
@@ -41,11 +45,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Cookie, которые просят выставить зависимости (сессия, CSRF-токен)
+app.add_middleware(PendingCookiesMiddleware)
 
 # Страницы сайта donseller.ru и их статика
 app.include_router(home_router)
 app.include_router(register_router)
 app.include_router(login_router)
+app.include_router(logout_router)
+app.include_router(confirm_email_router)
+app.include_router(password_reset_router)
 app.include_router(account_router)
 app.include_router(privacy_router)
 app.mount("/static", StaticFiles(directory=SITE_STATIC_DIR), name="static")

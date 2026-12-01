@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator
+from pydantic import BeforeValidator, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, make_url
 
@@ -16,10 +16,16 @@ class Settings(BaseSettings):
 
     ENABLE_DOCS: bool
     CORS_ALLOWED_ORIGINS: list[str]
+    # Адрес сайта без / на конце: из него строятся ссылки в письмах,
+    # с ним сверяется заголовок Origin у форм
     FRONTEND_URL: str
 
-    SECRET_KEY: str
-    ALGORITHM: str
+    # Ключ подписи токенов (ссылки в письмах). Короткий ключ проще подобрать,
+    # поэтому ключ короче 32 символов не принимаем: приложение не запустится
+    SECRET_KEY: Annotated[str, Field(min_length=32)]
+    # Только HS256: значение из окружения не включит другой алгоритм
+    # (например, none — токены без подписи)
+    ALGORITHM: Literal["HS256"]
     ACCESS_TOKEN_EXPIRE_MINUTES: int
     JWT_LEEWAY_SECONDS: int
     EMAIL_TOKEN_TTL_MINUTES: int
@@ -33,12 +39,12 @@ class Settings(BaseSettings):
         Literal["lax", "strict", "none"], BeforeValidator(str.lower)
     ]
 
+    # Почта. Шифрование всегда: порт 465 — TLS сразу (SSL), остальные — STARTTLS
     SMTP_HOST: str
     SMTP_PORT: int
     SMTP_USER: str
     SMTP_PASSWORD: str
     SMTP_FROM: str
-    SMTP_USE_TLS: bool
 
     RABBITMQ_URL: str
 

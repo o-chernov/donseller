@@ -9,7 +9,8 @@
     <link rel="stylesheet" href="{{ url_for('static', path='css/site.css') }}" />
   </head>
   <body>
-    {# Шапка: логотип ведёт на главную. Меню гостя страница может заменить своим #}
+    {# Шапка: логотип ведёт на главную. У гостя — вход и регистрация,
+       у вошедшего — кабинет и выход (формой POST с CSRF-токеном) #}
     <header class="site-header">
       <div class="site-header__inner">
         <a class="logo" href="/">
@@ -17,10 +18,16 @@
           <span class="logo__name">Donseller</span>
         </a>
         <nav class="site-navigation" aria-label="Основное меню">
-          {% block navigation %}
+          {% if current_user %}
+            <a class="site-navigation__link" href="/account"{% if current_page == "account" %} aria-current="page"{% endif %}>Кабинет</a>
+            <form class="logout-form" method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <button class="button button--secondary button--small" type="submit">Выйти</button>
+            </form>
+          {% else %}
             <a class="site-navigation__link" href="/login"{% if current_page == "login" %} aria-current="page"{% endif %}>Вход</a>
             <a class="button button--primary button--small" href="/register"{% if current_page == "register" %} aria-current="page"{% endif %}>Регистрация</a>
-          {% endblock %}
+          {% endif %}
         </nav>
       </div>
     </header>

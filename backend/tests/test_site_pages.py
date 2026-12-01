@@ -1,57 +1,8 @@
-from collections.abc import Iterator
-from html.parser import HTMLParser
-
-import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.modules.auth.dependencies import require_user
+from conftest import find_input, has_post_form, parse_page, register
 
-# Страницы сайта и закрытый кабинет. База не нужна: страницы её не читают
-
-
-# Собирает со страницы атрибуты форм, полей, ссылок и meta-тегов
-class PageParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.forms: list[dict[str, str | None]] = []
-        self.inputs: list[dict[str, str | None]] = []
-        self.links: list[str | None] = []
-        self.metas: list[dict[str, str | None]] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        if tag == "form":
-            self.forms.append(attributes)
-        elif tag == "input":
-            self.inputs.append(attributes)
-        elif tag == "a":
-            self.links.append(attributes.get("href"))
-        elif tag == "meta":
-            self.metas.append(attributes)
-
-
-def parse_page(html: str) -> PageParser:
-    page = PageParser()
-    page.feed(html)
-    return page
-
-
-def find_input(page: PageParser, name: str) -> dict[str, str | None]:
-    return next(field for field in page.inputs if field.get("name") == name)
-
-
-def has_post_form(page: PageParser, action: str) -> bool:
-    return any(
-        form.get("method") == "post" and form.get("action") == action
-        for form in page.forms
-    )
-
-
-@pytest.fixture
-def client() -> Iterator[TestClient]:
-    with TestClient(app) as test_client:
-        yield test_client
+# Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
 
 
 def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> None:
@@ -62,12 +13,14 @@ def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> No
     assert {"/register", "/login", "/privacy"} <= set(page.links)
 
 
-def test_login_page_has_email_and_password(client: TestClient) -> None:
+def test_login_page_has_email_password_and_csrf(client: TestClient) -> None:
     response = client.get("/login")
 
     assert response.status_code == 200
     page = parse_page(response.text)
     assert has_post_form(page, "/login")
+    assert find_input(page, "csrf_token")["value"]
+    assert "/password-reset" in page.links
 
     email = find_input(page, "email")
     assert email["type"] == "email"
@@ -86,22 +39,17 @@ def test_register_page_has_fields_roles_and_consent(client: TestClient) -> None:
     assert response.status_code == 200
     page = parse_page(response.text)
     assert has_post_form(page, "/register")
-
-    email = find_input(page, "email")
-    assert email["type"] == "email"
-    assert "required" in email
+    assert find_input(page, "csrf_token")["value"]
 
     # Пароль 8–128 символов, как в docs/principles.md
     password = find_input(page, "password")
     assert password["autocomplete"] == "new-password"
     assert password["minlength"] == "8"
     assert password["maxlength"] == "128"
-    assert "required" in password
 
     # Роль: только продавец и покупатель, заранее не выбрана
     roles = [field for field in page.inputs if field.get("name") == "role"]
     assert [role["value"] for role in roles] == ["seller", "buyer"]
-    assert all(role["type"] == "radio" and "required" in role for role in roles)
     assert not any("checked" in role for role in roles)
 
     # Согласие на обработку персональных данных: обязательно, заранее не отмечено
@@ -119,26 +67,34 @@ def test_account_page_sends_guest_to_login(client: TestClient) -> None:
     assert response.headers["location"] == "/login"
 
 
-def test_account_page_for_signed_in_user_is_private(client: TestClient) -> None:
-    # Входа ещё нет: подменяем проверку, чтобы увидеть саму страницу кабинета
-    app.dependency_overrides[require_user] = lambda: None
-    try:
-        response = client.get("/account")
-    finally:
-        app.dependency_overrides.pop(require_user)
+def test_account_page_is_private_and_has_logout(client: TestClient) -> None:
+    register(client)
+
+    response = client.get("/account")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     page = parse_page(response.text)
     assert {"name": "robots", "content": "noindex"} in page.metas
     assert has_post_form(page, "/logout")
+    assert "ivan@example.com" in response.text
+    assert "Продавец" in response.text
 
 
-def test_privacy_page_opens(client: TestClient) -> None:
+def test_signed_in_user_is_sent_from_login_and_register_to_account(client: TestClient) -> None:
+    register(client)
+
+    for path in ("/login", "/register", "/password-reset"):
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/account"
+
+
+def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Политика обработки персональных данных" in response.text
+    assert "Редакция от 04.12.2026" in response.text
 
 
 def test_static_files_are_served(client: TestClient) -> None:

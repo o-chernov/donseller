@@ -20,6 +20,9 @@
   --color-line: #e7e5e4;
   --color-field-border: #8f8780;
   --color-error: #b91c1c;
+  --color-error-background: #fef2f2;
+  --color-success: #166534;
+  --color-success-background: #f0fdf4;
 
   --font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --control-height: 48px;
@@ -267,6 +270,11 @@ a:hover {
   text-align: center;
 }
 
+.auth-card__text {
+  margin: 12px 0 20px;
+  color: var(--color-text-secondary);
+}
+
 .form {
   display: grid;
   gap: 16px;
@@ -301,14 +309,134 @@ a:hover {
   outline-offset: 1px;
 }
 
-/* Красная рамка — только после того, как человек тронул поле */
-.form-field__input:user-invalid {
+/* Красная рамка — после того, как человек тронул поле, или по ответу сервера */
+.form-field__input:user-invalid,
+.form-field__input[aria-invalid="true"] {
   border-color: var(--color-error);
 }
 
 .form-field__hint {
   color: var(--color-text-hint);
   font-size: 14px;
+}
+
+/* Ошибка под полем: значок и текст, не только цвет */
+.form-field__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--color-error);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.form-field__error::before {
+  content: "!";
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--color-error);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Подпись поля и ссылка справа от неё («Забыли пароль?») */
+.form-field__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.form-field__link {
+  font-size: 14px;
+}
+
+/* Сообщения: ошибка, успех и подсказка. Значок в кружке и текст */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.notice::before {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notice--error {
+  background: var(--color-error-background);
+  color: var(--color-error);
+  font-weight: 600;
+}
+
+.notice--error::before {
+  content: "!";
+  background: var(--color-error);
+}
+
+.notice--success {
+  background: var(--color-success-background);
+  color: var(--color-success);
+}
+
+.notice--success::before {
+  content: "✓";
+  background: var(--color-success);
+}
+
+.notice--info {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.notice--info::before {
+  content: "i";
+  background: var(--color-accent);
+}
+
+/* Форма из одной кнопки внутри текста */
+.inline-form {
+  margin: 4px 0 0;
+}
+
+/* Кнопка, которая выглядит как ссылка */
+.button-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.button-link:hover {
+  color: var(--color-accent-hover);
 }
 
 /* Выбор роли: две карточки-радиокнопки */
@@ -406,13 +534,51 @@ a:hover {
   letter-spacing: -0.01em;
 }
 
+.account > .notice {
+  margin-top: 16px;
+}
+
 .account__panel {
   margin-top: 16px;
   padding: 20px;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
+}
+
+.account__details {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.account__detail-label {
+  color: var(--color-text-hint);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account__detail-value {
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.account__soon {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
   color: var(--color-text-secondary);
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 /* Документы: политика обработки персональных данных и подобные тексты */

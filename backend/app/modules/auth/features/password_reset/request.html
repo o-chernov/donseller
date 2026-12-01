@@ -1,0 +1,29 @@
+{% extends "site/templates/base.html" %}
+{% from "site/templates/messages.html" import form_error_notices %}
+
+{% block title %}Сброс пароля — Donseller{% endblock %}
+
+{# Ответ после отправки один для любого email: так нельзя узнать,
+   зарегистрирован ли адрес #}
+{% block content %}
+  <section class="auth-card" aria-labelledby="password-reset-title">
+    {% if sent %}
+      <h1 class="auth-card__title" id="password-reset-title">Проверьте почту</h1>
+      <p class="auth-card__text">Если такой email зарегистрирован, мы отправили на него письмо со ссылкой для нового пароля. Ссылка действует 1 час.</p>
+      <p class="auth-card__switch"><a href="/login">Вернуться ко входу</a></p>
+    {% else %}
+      <h1 class="auth-card__title" id="password-reset-title">Сброс пароля</h1>
+      <p class="auth-card__text">Укажите email, с которым регистрировались, — пришлём ссылку для нового пароля.</p>
+      <form class="form" method="post" action="/password-reset">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        {{ form_error_notices(form_errors) }}
+        <div class="form-field">
+          <label class="form-field__label" for="email">Email</label>
+          <input class="form-field__input" id="email" name="email" type="email" autocomplete="username" maxlength="320" required value="{{ form.email or '' }}" />
+        </div>
+        <button class="button button--primary button--full-width" type="submit">Получить ссылку</button>
+      </form>
+      <p class="auth-card__switch">Вспомнили пароль? <a href="/login">Войти</a></p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,52 @@
+{# Тексты ошибок по кодам. Бэкенд отдаёт только код и параметры,
+   текст для человека — здесь #}
+{% macro error_text(error) -%}
+  {%- if error.code == "AUTH_EMAIL_INVALID" -%}
+    Проверьте email: в адресе ошибка
+  {%- elif error.code == "AUTH_EMAIL_TAKEN" -%}
+    Этот email уже зарегистрирован. Войдите или восстановите пароль
+  {%- elif error.code == "AUTH_PASSWORD_TOO_SHORT" -%}
+    Пароль короче {{ error.params.min_length }} символов
+  {%- elif error.code == "AUTH_PASSWORD_TOO_LONG" -%}
+    Пароль длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "AUTH_PASSWORD_TOO_COMMON" -%}
+    Пароль часто встречается и ненадёжен — придумайте немного сложнее
+  {%- elif error.code == "AUTH_PASSWORD_CONTAINS_EMAIL" -%}
+    Пароль не должен содержать ваш email
+  {%- elif error.code == "AUTH_ROLE_REQUIRED" -%}
+    Выберите: продавец или покупатель
+  {%- elif error.code == "AUTH_CONSENT_REQUIRED" -%}
+    Без согласия на обработку персональных данных зарегистрироваться нельзя
+  {%- elif error.code == "AUTH_INVALID_CREDENTIALS" -%}
+    Неверный email или пароль
+  {%- elif error.code == "AUTH_ACCOUNT_BLOCKED" -%}
+    Аккаунт заблокирован
+  {%- elif error.code == "AUTH_TOO_MANY_ATTEMPTS" -%}
+    Слишком много попыток. Попробуйте через {{ (error.params.retry_after_seconds + 59) // 60 }} мин.
+  {%- elif error.code == "AUTH_PASSWORD_RESET_LINK_INVALID" -%}
+    Ссылка устарела или уже использована. Запросите новую
+  {%- elif error.code == "CSRF_TOKEN_INVALID" -%}
+    Страница устарела. Отправьте форму ещё раз
+  {%- else -%}
+    Что-то пошло не так. Попробуйте ещё раз
+  {%- endif -%}
+{%- endmacro %}
+
+{# Общие ошибки формы — над полями #}
+{% macro form_error_notices(form_errors) -%}
+  {%- for error in form_errors %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {%- endfor %}
+{%- endmacro %}
+
+{# Ошибка поля — под полем, связана с ним через aria-describedby #}
+{% macro field_error(field_errors, field_name) -%}
+  {%- if field_errors[field_name] %}
+    <p class="form-field__error" id="{{ field_name }}-error">{{ error_text(field_errors[field_name]) }}</p>
+  {%- endif %}
+{%- endmacro %}
+
+{# Атрибуты поля с ошибкой: экранный чтец прочитает её вместе с полем #}
+{% macro invalid_attributes(field_errors, field_name) -%}
+  {%- if field_errors[field_name] %} aria-invalid="true" aria-describedby="{{ field_name }}-error"{% endif -%}
+{%- endmacro %}
