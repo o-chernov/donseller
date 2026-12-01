@@ -1,0 +1,44 @@
+{% extends "site/templates/base.html" %}
+{% set current_page = "register" %}
+
+{% block title %}Регистрация — Donseller{% endblock %}
+
+{# Форма уходит на этот же сайт. Её приём и проверки — на шаге входа.
+   Пароль 8–128 символов, как в docs/principles.md. Роль заранее не выбрана #}
+{% block content %}
+  <section class="auth-card" aria-labelledby="register-title">
+    <h1 class="auth-card__title" id="register-title">Регистрация</h1>
+    <form class="form" method="post" action="/register">
+      <div class="form-field">
+        <label class="form-field__label" for="email">Email</label>
+        <input class="form-field__input" id="email" name="email" type="email" autocomplete="username" maxlength="320" required />
+      </div>
+      <div class="form-field">
+        <label class="form-field__label" for="password">Пароль</label>
+        <input class="form-field__input" id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="password-hint" />
+        <p class="form-field__hint" id="password-hint">От 8 до 128 символов</p>
+      </div>
+      <fieldset class="role-choice">
+        <legend class="form-field__label">Кто вы?</legend>
+        <div class="role-choice__options">
+          <label class="role-option">
+            <input class="role-option__input" type="radio" name="role" value="seller" required />
+            <span class="role-option__title">Продавец</span>
+            <span class="role-option__description">Выставляю товары своей точки или магазина</span>
+          </label>
+          <label class="role-option">
+            <input class="role-option__input" type="radio" name="role" value="buyer" required />
+            <span class="role-option__title">Покупатель</span>
+            <span class="role-option__description">Ищу товары у продавцов рядом</span>
+          </label>
+        </div>
+      </fieldset>
+      <label class="consent">
+        <input class="consent__input" type="checkbox" name="personal_data_consent" value="yes" required />
+        <span>Я даю согласие на обработку персональных данных на условиях <a href="/privacy" target="_blank" rel="noopener">Политики обработки персональных данных<span class="visually-hidden"> (откроется в новой вкладке)</span></a></span>
+      </label>
+      <button class="button button--primary button--full-width" type="submit">Зарегистрироваться</button>
+    </form>
+    <p class="auth-card__switch">Уже есть аккаунт? <a href="/login">Войти</a></p>
+  </section>
+{% endblock %}

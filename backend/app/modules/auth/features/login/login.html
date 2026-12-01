@@ -1,0 +1,23 @@
+{% extends "site/templates/base.html" %}
+{% set current_page = "login" %}
+
+{% block title %}Вход — Donseller{% endblock %}
+
+{# Форма уходит на этот же сайт. Её приём и проверки — на шаге входа #}
+{% block content %}
+  <section class="auth-card" aria-labelledby="login-title">
+    <h1 class="auth-card__title" id="login-title">Вход</h1>
+    <form class="form" method="post" action="/login">
+      <div class="form-field">
+        <label class="form-field__label" for="email">Email</label>
+        <input class="form-field__input" id="email" name="email" type="email" autocomplete="username" maxlength="320" required />
+      </div>
+      <div class="form-field">
+        <label class="form-field__label" for="password">Пароль</label>
+        <input class="form-field__input" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required />
+      </div>
+      <button class="button button--primary button--full-width" type="submit">Войти</button>
+    </form>
+    <p class="auth-card__switch">Нет аккаунта? <a href="/register">Зарегистрироваться</a></p>
+  </section>
+{% endblock %}

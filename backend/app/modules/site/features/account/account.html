@@ -1,0 +1,25 @@
+{% extends "site/templates/base.html" %}
+
+{% block title %}Личный кабинет — Donseller{% endblock %}
+
+{% block meta %}
+  <meta name="robots" content="noindex" />
+{% endblock %}
+
+{# Выход — форма POST, а не ссылка: GET-ссылку может открыть чужой сайт
+   или предзагрузить браузер. Приём формы — на шаге входа #}
+{% block navigation %}
+  <a class="site-navigation__link" href="/account" aria-current="page">Кабинет</a>
+  <form class="logout-form" method="post" action="/logout">
+    <button class="button button--secondary button--small" type="submit">Выйти</button>
+  </form>
+{% endblock %}
+
+{% block content %}
+  <section class="account">
+    <h1 class="account__title">Личный кабинет</h1>
+    <div class="account__panel">
+      <p>Скоро здесь появятся новые разделы.</p>
+    </div>
+  </section>
+{% endblock %}

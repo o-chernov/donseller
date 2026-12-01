@@ -1,0 +1,18 @@
+{% extends "site/templates/base.html" %}
+
+{% block meta %}
+  <meta name="description" content="Рыночные продавцы и местные магазины в одном каталоге." />
+{% endblock %}
+
+{# Главная пока короткая: о сервисе подробно расскажет будущий лендинг #}
+{% block content %}
+  <section class="hero">
+    <p class="hero__badge">Скоро открытие</p>
+    <h1 class="hero__title">Рыночные продавцы и местные магазины в одном каталоге</h1>
+    <p class="hero__text">Зарегистрируйтесь, чтобы начать первыми.</p>
+    <div class="hero__actions">
+      <a class="button button--primary" href="/register">Зарегистрироваться</a>
+      <a class="button button--secondary" href="/login">Войти</a>
+    </div>
+  </section>
+{% endblock %}
