@@ -3,9 +3,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.modules.test.routers import router
+from app.modules.site.routers import STATIC_DIR
+from app.modules.site.routers import router as site_router
 from app.core.database import SessionDep, engine
 from app.core.settings import settings
 
@@ -30,7 +32,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(router)
+# Главный сайт и его статика (CSS, картинки, скрипты)
+app.include_router(site_router)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/health")

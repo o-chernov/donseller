@@ -1,5 +1,5 @@
 Required Notice: Copyright 2026 Oleg Chernov (https://github.com/o-chernov/donseller)
-Licensor Line of Business: Donseller - online marketplace, classifieds and product catalog platform for local trade connecting market vendors, shops and stores with buyers: catalogs of goods, product listings and search, buyer-seller communication and store management (https://donseller.mywayis.com)
+Licensor Line of Business: Donseller - online marketplace, classifieds and product catalog platform for local trade connecting market vendors, shops and stores with buyers: catalogs of goods, product listings and search, buyer-seller communication and store management (https://donseller.ru)
 
 # PolyForm Shield License 1.0.0
 

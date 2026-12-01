@@ -1,6 +1,7 @@
-# Продовый compose Donseller. Рядом с ним на сервере — .env, доступный только root.
-# Образ задаётся только через DONSELLER_IMAGE в .env: при автодеплое его выставляет
-# сервер (образ из ghcr.io), при ручной сборке — тег donseller:<дата>.
+# Продовый compose Donseller. Рядом с ним на сервере — .env, доступный только root,
+# и rabbitmq.conf.
+# Образ приложения задаётся только через DONSELLER_IMAGE в .env: при автодеплое его
+# выставляет сервер (образ из ghcr.io), при ручной сборке — тег donseller:<дата>.
 # Сам этот файл CI на сервере не меняет.
 name: donseller
 
@@ -20,8 +21,9 @@ services:
     ports:
       - "127.0.0.1:8001:8000"
 
-    # default — публикация порта и выход в интернет, db — сеть общей базы PostgreSQL
-    networks: [default, db]
+    # default — публикация порта и выход в интернет, db — сеть общей базы PostgreSQL,
+    # mq — сеть RabbitMQ
+    networks: [default, db, mq]
 
     # Ограничения безопасности: без повышения привилегий и без capabilities,
     # файловая система только для чтения (приложение ничего не пишет на диск),
@@ -48,8 +50,69 @@ services:
       # В первые 30 с проверка каждые 2 с: при деплое сервер быстрее видит healthy
       start_interval: 2s
 
+  # Очередь фоновых задач (Celery). Приложение при старте от неё не зависит
+  # (depends_on нет): если RabbitMQ не поднимется, сайт продолжит работать
+  rabbitmq:
+    # Минорная версия закреплена, исправления приходят при docker compose pull
+    image: rabbitmq:4.4-alpine
+    restart: unless-stopped
+
+    # RabbitMQ хранит данные под именем узла, а оно берётся из hostname.
+    # Без постоянного имени после пересоздания контейнера он начнёт с пустой базой
+    hostname: rabbitmq
+
+    # Пользователь rabbitmq из alpine-образа (uid 100, gid 101) — без root.
+    # В ubuntu-варианте образа uid другой (999): при смене варианта поменять и здесь
+    user: "100:101"
+
+    # Только пользователь, пароль и vhost — весь .env сюда не передаём.
+    # RabbitMQ применяет их лишь при первом запуске с пустым томом:
+    # как сменить пароль потом — в DEPLOY.md
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: donseller
+
+    volumes:
+      # Данные: очереди, пользователи, cookie Erlang
+      - rabbitmq-data:/var/lib/rabbitmq
+      # Наши настройки поверх стандартных, только для чтения.
+      # Если файла нет — ошибка запуска, а не пустая папка вместо него
+      - type: bind
+        source: ./rabbitmq.conf
+        target: /etc/rabbitmq/conf.d/90-donseller.conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+    # Только внутренняя сеть: ни интернета, ни портов наружу
+    networks: [mq]
+
+    # Без повышения привилегий и без capabilities: процесс и так не root
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+    # Потолок памяти. Порог самого RabbitMQ (rabbitmq.conf) — вдвое ниже
+    mem_limit: 512m
+
+    # Самая простая проверка из документации RabbitMQ: узел запущен и отвечает
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
+
+volumes:
+  # Данные RabbitMQ. На сервере том называется donseller_rabbitmq-data
+  rabbitmq-data:
+
 networks:
   # Сеть базы создана на сервере заранее. Она внутренняя: интернета в ней нет
   db:
     name: db-donseller
     external: true
+  # Сеть приложения и RabbitMQ, тоже внутренняя
+  mq:
+    internal: true
