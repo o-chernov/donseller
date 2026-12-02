@@ -1,14 +1,10 @@
 {% extends "site/templates/base.html" %}
 
-{% block meta %}
-  <meta name="description" content="Рыночные продавцы и местные магазины в одном каталоге." />
-{% endblock %}
-
-{# Главная пока короткая: о сервисе подробно расскажет будущий лендинг #}
+{# Главная пока без рассказа о сервисе: его добавит будущий лендинг #}
 {% block content %}
   <section class="hero">
     <p class="hero__badge">Скоро открытие</p>
-    <h1 class="hero__title">Рыночные продавцы и местные магазины в одном каталоге</h1>
+    <h1 class="hero__title">Donseller</h1>
     {% if current_user %}
       <p class="hero__text">Вы уже с нами. Новые разделы появятся в кабинете.</p>
       <div class="hero__actions">

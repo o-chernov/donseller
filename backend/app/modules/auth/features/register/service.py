@@ -18,11 +18,12 @@ from app.modules.auth.domain.personal_data_consent import (
     PersonalDataConsent,
 )
 from app.modules.auth.domain.user import User, UserRole
-from app.modules.auth.domain.user_session import start_session
+from app.modules.auth.domain.user_session import revoke_session, start_session
 
 
 # Регистрация: проверить все поля сразу, создать пользователя, записать
 # согласие и событие для письма с подтверждением, начать сессию.
+# Сессия из прежней cookie этого браузера отзывается: новый вход заменяет старый.
 # Возвращает ключ новой сессии
 async def register_user(
     session: AsyncSession,
@@ -30,6 +31,7 @@ async def register_user(
     raw_password: str,
     raw_role: str,
     consent_given: bool,
+    previous_session_token: str | None,
     now: datetime,
 ) -> str:
     errors: list[AppError] = []
@@ -69,6 +71,8 @@ async def register_user(
 
     session.add(PersonalDataConsent(user_id=user.id, policy_edition=PRIVACY_POLICY_EDITION))
     add_event(session, AuthEvent.USER_REGISTERED, {"user_id": str(user.id)})
+    if previous_session_token is not None:
+        await revoke_session(session, previous_session_token, now)
     session_token = start_session(session, user.id, now)
     await session.commit()
     return session_token

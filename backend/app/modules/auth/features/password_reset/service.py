@@ -17,7 +17,11 @@ from app.modules.auth.domain.password_reset_token import (
     use_password_reset_token,
 )
 from app.modules.auth.domain.user import User, UserStatus, ensure_user_can_sign_in
-from app.modules.auth.domain.user_session import revoke_all_sessions, start_session
+from app.modules.auth.domain.user_session import (
+    revoke_all_sessions,
+    revoke_session,
+    start_session,
+)
 
 # На один email — не больше 3 писем со ссылкой в час: почту человека
 # не завалят письмами, даже меняя IP
@@ -49,11 +53,15 @@ async def check_password_reset_link(session: AsyncSession, token: str, now: date
 
 
 # Новый пароль по ссылке. Сначала проверяется пароль, потом одним запросом
-# гасится ключ. Гаснут и остальные ключи, и все сессии пользователя; email
-# считается подтверждённым — ссылка пришла на эту почту. Возвращает ключ
-# новой сессии
+# гасится ключ. Гаснут и остальные ключи, и все сессии пользователя, и сессия
+# из прежней cookie этого браузера (она может быть чужой); email считается
+# подтверждённым — ссылка пришла на эту почту. Возвращает ключ новой сессии
 async def reset_password(
-    session: AsyncSession, token: str, raw_password: str, now: datetime
+    session: AsyncSession,
+    token: str,
+    raw_password: str,
+    previous_session_token: str | None,
+    now: datetime,
 ) -> str:
     user = await find_password_reset_token_user(session, token, now) if token else None
     if user is None:
@@ -69,6 +77,8 @@ async def reset_password(
     user.is_email_verified = True
     await cancel_password_reset_tokens(session, user.id, now)
     await revoke_all_sessions(session, user.id, now)
+    if previous_session_token is not None:
+        await revoke_session(session, previous_session_token, now)
     add_event(session, AuthEvent.PASSWORD_CHANGED, {"user_id": str(user.id)})
     session_token = start_session(session, user.id, now)
     await session.commit()

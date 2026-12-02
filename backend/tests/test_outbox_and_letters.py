@@ -67,8 +67,25 @@ def test_confirmation_letter_has_working_link(
     recipient, subject, text = sent_letters[0]
     assert recipient == "ivan@example.com"
     assert subject == "Подтвердите email на Donseller"
+    assert "Ссылка действует 6 ч." in text
     token = parse_qs(urlsplit(_link_from(text)).query)["token"][0]
     assert read_email_confirmation_token(token) == (user["id"], "ivan@example.com")
+
+
+def test_link_lifetime_is_written_in_hours_or_minutes() -> None:
+    assert send_email_confirmation.link_lifetime_text(360) == "6 ч."
+    assert send_email_confirmation.link_lifetime_text(90) == "90 мин."
+    assert send_email_confirmation.link_lifetime_text(30) == "30 мин."
+
+
+def test_letter_tasks_retry_on_any_error() -> None:
+    for task in (
+        send_email_confirmation.send_email_confirmation,
+        send_password_reset_link.send_password_reset_link,
+        send_password_changed_notice.send_password_changed_notice,
+    ):
+        assert task.autoretry_for == (Exception,)
+        assert task.max_retries == 12
 
 
 def test_verified_email_gets_no_confirmation_letter(

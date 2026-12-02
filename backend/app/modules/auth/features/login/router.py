@@ -12,7 +12,7 @@ from app.core.templating import render_form_page
 from app.modules.auth.dependencies import CurrentUserOrNoneDep
 from app.modules.auth.domain.errors import TooManyAttempts
 from app.modules.auth.features.login.service import log_in
-from app.modules.auth.session_cookie import signed_in_redirect
+from app.modules.auth.session_cookie import read_session_token, signed_in_redirect
 
 TEMPLATE = "auth/features/login/login.html"
 
@@ -55,7 +55,9 @@ async def login_form(
         )
 
     try:
-        session_token = await log_in(session, email, password, datetime.now(UTC))
+        session_token = await log_in(
+            session, email, password, read_session_token(request), datetime.now(UTC)
+        )
     except AppError as error:
         return render_form_page(request, TEMPLATE, {"form": form}, [error])
 

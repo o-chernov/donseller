@@ -36,7 +36,7 @@ def test_registration_creates_user_consent_event_and_session(client: TestClient)
 
     consents = query("SELECT * FROM personal_data_consents")
     assert [consent["user_id"] for consent in consents] == [user["id"]]
-    assert str(consents[0]["policy_edition"]) == "2026-12-04"
+    assert str(consents[0]["policy_edition"]) == "2026-12-02"
 
     events = query("SELECT * FROM outbox_events")
     assert [event["name"] for event in events] == ["auth.user_registered"]
@@ -68,7 +68,7 @@ def test_registration_rejects_common_password(client: TestClient) -> None:
 
 
 def test_registration_rejects_password_with_email(client: TestClient) -> None:
-    response = register(client, email="olegchernov@example.com", password="olegchernov-2026")
+    response = register(client, email="ivanpetrov@example.com", password="ivanpetrov-2026")
 
     assert response.status_code == 400
     assert "Пароль не должен содержать ваш email" in response.text
@@ -122,6 +122,44 @@ def test_registration_from_foreign_site_is_rejected(client: TestClient) -> None:
             "csrf_token": token,
         },
         headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403
+    assert query("SELECT id FROM users") == []
+
+
+def _registration_form(token: str | None) -> dict[str, str]:
+    form = {
+        "email": "ivan@example.com",
+        "password": GOOD_PASSWORD,
+        "role": "seller",
+        "personal_data_consent": "yes",
+    }
+    if token is not None:
+        form["csrf_token"] = token
+    return form
+
+
+# Origin: null браузер шлёт со своей страницы при Referrer-Policy: no-referrer
+def test_null_origin_with_valid_token_is_accepted(client: TestClient) -> None:
+    token = csrf_token_from(client, "/register")
+
+    response = client.post(
+        "/register",
+        data=_registration_form(token),
+        headers={"Origin": "null"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert len(query("SELECT id FROM users")) == 1
+
+
+def test_null_origin_without_token_is_rejected(client: TestClient) -> None:
+    client.get("/register")
+
+    response = client.post(
+        "/register", data=_registration_form(None), headers={"Origin": "null"}
     )
 
     assert response.status_code == 403

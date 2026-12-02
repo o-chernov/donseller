@@ -15,13 +15,20 @@ from app.modules.auth.domain.login_attempt import (
 )
 from app.modules.auth.domain.password_policy import PASSWORD_MAX_LENGTH, normalize_password
 from app.modules.auth.domain.user import User, ensure_user_can_sign_in
-from app.modules.auth.domain.user_session import start_session
+from app.modules.auth.domain.user_session import revoke_session, start_session
 
 
-# Вход по email и паролю. Возвращает ключ новой сессии.
+# Вход по email и паролю. Возвращает ключ новой сессии, а сессию из прежней
+# cookie этого браузера отзывает: новый вход заменяет старый.
 # Порядок важен: счётчик попыток коммитится до проверки пароля, чтобы
 # пережить ошибку; статус аккаунта проверяется только после верного пароля
-async def log_in(session: AsyncSession, raw_email: str, raw_password: str, now: datetime) -> str:
+async def log_in(
+    session: AsyncSession,
+    raw_email: str,
+    raw_password: str,
+    previous_session_token: str | None,
+    now: datetime,
+) -> str:
     try:
         email = normalize_email(raw_email)
     except EmailInvalid:
@@ -55,6 +62,8 @@ async def log_in(session: AsyncSession, raw_email: str, raw_password: str, now: 
     if updated_password_hash is not None:
         user.password_hash = updated_password_hash
     await forget_login_attempts(session, email)
+    if previous_session_token is not None:
+        await revoke_session(session, previous_session_token, now)
     session_token = start_session(session, user.id, now)
     await session.commit()
     return session_token

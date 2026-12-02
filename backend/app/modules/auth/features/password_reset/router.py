@@ -16,7 +16,7 @@ from app.modules.auth.features.password_reset.service import (
     request_password_reset,
     reset_password,
 )
-from app.modules.auth.session_cookie import signed_in_redirect
+from app.modules.auth.session_cookie import read_session_token, signed_in_redirect
 
 REQUEST_TEMPLATE = "auth/features/password_reset/request.html"
 NEW_PASSWORD_TEMPLATE = "auth/features/password_reset/new_password.html"
@@ -85,7 +85,9 @@ async def new_password_form(
         )
 
     try:
-        session_token = await reset_password(session, token, password, datetime.now(UTC))
+        session_token = await reset_password(
+            session, token, password, read_session_token(request), datetime.now(UTC)
+        )
     except PasswordResetLinkInvalid as error:
         return render_form_page(request, NEW_PASSWORD_TEMPLATE, {"link_invalid": True}, [error])
     except AppError as error:

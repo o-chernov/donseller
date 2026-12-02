@@ -49,10 +49,14 @@ def set_new_csrf_token(response: Response) -> None:
 
 
 # Форма пришла с нашего сайта: Origin, если браузер его прислал, — наш адрес,
-# а токен из поля совпадает с cookie. Сравнение — за постоянное время
+# а токен из поля совпадает с cookie. Сравнение — за постоянное время.
+# Origin «null» браузер присылает и со своей страницы, если сайт просит
+# не сообщать, откуда пришёл запрос (Referrer-Policy: no-referrer). Его
+# считаем отсутствием заголовка: решает токен, а без нашей cookie
+# (с чужого сайта браузер её не приложит) запрос всё равно не пройдёт
 def is_csrf_valid(request: Request, submitted_token: str) -> bool:
     origin = request.headers.get("origin")
-    if origin is not None and origin != SITE_ORIGIN:
+    if origin is not None and origin != "null" and origin != SITE_ORIGIN:
         return False
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME, "")
     if not cookie_token or not submitted_token:

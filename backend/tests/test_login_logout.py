@@ -35,6 +35,20 @@ def test_login_opens_account_and_changes_csrf_token(client: TestClient) -> None:
     assert client.get("/account").status_code == 200
 
 
+def test_login_over_live_session_revokes_the_old_one(client: TestClient) -> None:
+    register(client)
+
+    # Вход поверх действующей сессии — например, из старой вкладки с формой
+    response = log_in(client)
+
+    assert response.status_code == 303
+    sessions = query("SELECT revoked_at FROM user_sessions ORDER BY created_at")
+    assert len(sessions) == 2
+    assert sessions[0]["revoked_at"] is not None
+    assert sessions[1]["revoked_at"] is None
+    assert client.get("/account").status_code == 200
+
+
 def test_wrong_password_and_unknown_email_get_the_same_answer(client: TestClient) -> None:
     _register_and_sign_out(client)
 

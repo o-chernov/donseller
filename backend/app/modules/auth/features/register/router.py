@@ -12,7 +12,7 @@ from app.core.templating import render_form_page
 from app.modules.auth.dependencies import CurrentUserOrNoneDep
 from app.modules.auth.domain.errors import TooManyAttempts
 from app.modules.auth.features.register.service import register_user
-from app.modules.auth.session_cookie import signed_in_redirect
+from app.modules.auth.session_cookie import read_session_token, signed_in_redirect
 
 TEMPLATE = "auth/features/register/register.html"
 
@@ -59,7 +59,13 @@ async def register_form(
 
     try:
         session_token = await register_user(
-            session, email, password, role, bool(personal_data_consent), datetime.now(UTC)
+            session,
+            email,
+            password,
+            role,
+            bool(personal_data_consent),
+            read_session_token(request),
+            datetime.now(UTC),
         )
     except ValidationFailed as failure:
         return render_form_page(request, TEMPLATE, {"form": form}, failure.errors)
