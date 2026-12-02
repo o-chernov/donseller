@@ -104,6 +104,8 @@ class PageParser(HTMLParser):
         self.inputs: list[dict[str, str | None]] = []
         self.links: list[str | None] = []
         self.metas: list[dict[str, str | None]] = []
+        self.buttons: list[dict[str, str | None]] = []
+        self.scripts: list[str | None] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
@@ -115,6 +117,10 @@ class PageParser(HTMLParser):
             self.links.append(attributes.get("href"))
         elif tag == "meta":
             self.metas.append(attributes)
+        elif tag == "button":
+            self.buttons.append(attributes)
+        elif tag == "script":
+            self.scripts.append(attributes.get("src"))
 
 
 def parse_page(html: str) -> PageParser:

@@ -320,6 +320,42 @@ a:hover {
   font-size: 14px;
 }
 
+/* Поле пароля с кнопкой «Показать» справа внутри поля */
+.password-input {
+  position: relative;
+}
+
+.password-input__field {
+  padding-right: 104px;
+}
+
+.password-input__toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.password-input__toggle:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+}
+
+/* Стиль кнопки не перебивает атрибут hidden: без JavaScript её не видно */
+.password-input__toggle[hidden] {
+  display: none;
+}
+
 /* Ошибка под полем: значок и текст, не только цвет */
 .form-field__error {
   display: flex;

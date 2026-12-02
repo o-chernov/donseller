@@ -60,6 +60,26 @@ def test_register_page_has_fields_roles_and_consent(client: TestClient) -> None:
     assert "/privacy" in page.links
 
 
+def test_password_fields_have_show_password_button(client: TestClient) -> None:
+    for path in ("/login", "/register"):
+        page = parse_page(client.get(path).text)
+
+        toggle = next(button for button in page.buttons if "data-password-toggle" in button)
+        assert toggle["type"] == "button"
+        assert toggle["aria-controls"] == "password"
+        assert toggle["aria-label"] == "Показать пароль"
+        # Без JavaScript кнопки не видно: её показывает скрипт
+        assert "hidden" in toggle
+        assert any(src and src.endswith("/static/js/password-visibility.js") for src in page.scripts)
+
+
+def test_show_password_script_is_served(client: TestClient) -> None:
+    response = client.get("/static/js/password-visibility.js")
+
+    assert response.status_code == 200
+    assert "data-password-toggle" in response.text
+
+
 def test_account_page_sends_guest_to_login(client: TestClient) -> None:
     response = client.get("/account", follow_redirects=False)
 

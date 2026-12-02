@@ -7,6 +7,8 @@
     {% block meta %}{% endblock %}
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/logo-mark.svg') }}" />
     <link rel="stylesheet" href="{{ url_for('static', path='css/site.css') }}" />
+    {# Кнопка «Показать пароль». Только отдельный файл, без встроенных скриптов #}
+    <script src="{{ url_for('static', path='js/password-visibility.js') }}" defer></script>
   </head>
   <body>
     {# Шапка: логотип ведёт на главную. У гостя — вход и регистрация,

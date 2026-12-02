@@ -21,7 +21,10 @@
           <label class="form-field__label" for="password">Пароль</label>
           <a class="form-field__link" href="/password-reset">Забыли пароль?</a>
         </div>
-        <input class="form-field__input" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required />
+        <div class="password-input">
+          <input class="form-field__input password-input__field" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required />
+          <button class="password-input__toggle" type="button" aria-controls="password" aria-label="Показать пароль" data-password-toggle hidden>Показать</button>
+        </div>
       </div>
       <button class="button button--primary button--full-width" type="submit">Войти</button>
     </form>

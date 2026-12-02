@@ -53,13 +53,16 @@ services:
   # Фоновые задачи Celery: письма (подтверждение email, сброс пароля).
   # Тот же образ, что у app. Свой entrypoint — без миграций: их применяет
   # только app, иначе alembic запускался бы в двух контейнерах сразу.
-  # entrypoint в compose отменяет и CMD образа
+  # entrypoint в compose отменяет и CMD образа.
+  # --without-gossip, --without-mingle, --without-heartbeat: воркер один,
+  # знакомиться и переговариваться ему не с кем. Эти механизмы создают
+  # временные неэксклюзивные очереди, а RabbitMQ 4 их запрещает
   worker:
     image: ${DONSELLER_IMAGE:?set DONSELLER_IMAGE in .env}
     restart: unless-stopped
     user: "10001:10001"
     env_file: .env
-    entrypoint: ["celery", "-A", "app.worker:celery_app", "worker", "--loglevel", "INFO", "--concurrency", "1"]
+    entrypoint: ["celery", "-A", "app.worker:celery_app", "worker", "--loglevel", "INFO", "--concurrency", "1", "--without-gossip", "--without-mingle", "--without-heartbeat"]
 
     # db — база, mq — RabbitMQ, default — выход в интернет к почтовому серверу (SMTP).
     # Портов наружу нет
@@ -71,6 +74,18 @@ services:
     tmpfs: [/tmp]
     init: true
     mem_limit: 256m
+
+    # Здоров, если ретранслятор отметился меньше минуты назад: он запускается
+    # каждые 5 секунд и после успешного прохода обновляет файл-отметку
+    # (app/worker.py). Не может работать — RabbitMQ, база или beat недоступны —
+    # через минуту станет unhealthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, tempfile, time; path = os.path.join(tempfile.gettempdir(), 'donseller-worker-alive'); sys.exit(0 if os.path.exists(path) and time.time() - os.path.getmtime(path) < 60 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
 
   # Расписание Celery: раз в 5 секунд запускает перенос событий из таблицы
   # outbox_events в очередь. Нужна только сеть mq. Файл расписания — в /tmp:

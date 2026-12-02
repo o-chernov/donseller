@@ -1,4 +1,6 @@
 import asyncio
+import tempfile
+from pathlib import Path
 
 from celery import Celery
 
@@ -27,6 +29,12 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     # RabbitMQ может подняться позже воркера: ждём его, а не падаем
     broker_connection_retry_on_startup=True,
+    # Удалённое управление (celery inspect, celery control) не используем.
+    # Его очередь pidbox Celery создаёт временной и неэксклюзивной, а RabbitMQ 4
+    # такие очереди запрещает: воркер не смог бы подписаться на брокер.
+    # Знакомство и переговоры воркеров (mingle, gossip, heartbeat) выключены
+    # флагами в команде worker: воркер у нас один
+    worker_enable_remote_control=False,
 )
 
 # Подписчики событий outbox
@@ -37,20 +45,31 @@ EVENT_SUBSCRIBERS = {
     AuthEvent.PASSWORD_CHANGED: [send_password_changed_notice],
 }
 
+# Отметка о живом воркере для healthcheck в compose: ретранслятор обновляет её
+# после каждого успешного прохода. Лежит во временной папке — в контейнере
+# это /tmp в памяти
+WORKER_ALIVE_FILE = Path(tempfile.gettempdir()) / "donseller-worker-alive"
+
 
 # Перенос событий из таблицы outbox_events в очередь подписчикам
 @celery_app.task(name="outbox.relay")
 def relay_outbox() -> None:
     asyncio.run(relay_outbox_events(EVENT_SUBSCRIBERS))
+    WORKER_ALIVE_FILE.touch()
 
 
-# Ретранслятор — каждые 5 секунд. Если воркер лежал, накопившиеся запуски
-# не выполняются пачкой: каждый живёт 5 секунд (expires)
+# Ретранслятор — каждые 5 секунд. Запуск живёт 30 секунд: expires — воркер
+# выбросит устаревший запуск, expiration — RabbitMQ сам удалит его из очереди,
+# даже если воркер лежит. Так запуски не копятся, пока воркер не работает
 OUTBOX_RELAY_INTERVAL_SECONDS = 5
+OUTBOX_RELAY_LIFETIME_SECONDS = 30
 celery_app.conf.beat_schedule = {
     "relay-outbox": {
         "task": "outbox.relay",
         "schedule": OUTBOX_RELAY_INTERVAL_SECONDS,
-        "options": {"expires": OUTBOX_RELAY_INTERVAL_SECONDS},
+        "options": {
+            "expires": OUTBOX_RELAY_LIFETIME_SECONDS,
+            "expiration": OUTBOX_RELAY_LIFETIME_SECONDS,
+        },
     },
 }
