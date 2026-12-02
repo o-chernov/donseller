@@ -1,0 +1,11 @@
+{% from "site/templates/icons.html" import icon %}
+
+{# Заглушка раздела, который ещё не готов: что в нём появится и метка «Скоро» #}
+{% macro empty_state(icon_name, title, text) -%}
+  <div class="panel empty-state">
+    <span class="empty-state__icon">{{ icon(icon_name) }}</span>
+    <h2 class="empty-state__title">{{ title }}</h2>
+    <p class="empty-state__text">{{ text }}</p>
+    <span class="soon-badge">Скоро</span>
+  </div>
+{%- endmacro %}

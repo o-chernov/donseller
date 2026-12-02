@@ -16,6 +16,13 @@ EMAIL_MAX_LENGTH = 320
 class UserRole(StrEnum):
     SELLER = "seller"
     BUYER = "buyer"
+    # Управление сайтом. При регистрации не выбирается — назначается вручную
+    ADMIN = "admin"
+
+
+# Роли, которые человек выбирает сам при регистрации. Остальные назначаются
+# вручную: иначе админом стал бы любой, кто подделает форму
+ROLES_AVAILABLE_AT_REGISTRATION = frozenset({UserRole.SELLER, UserRole.BUYER})
 
 
 class UserStatus(StrEnum):

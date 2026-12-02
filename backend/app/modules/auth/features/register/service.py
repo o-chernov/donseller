@@ -17,7 +17,7 @@ from app.modules.auth.domain.personal_data_consent import (
     PRIVACY_POLICY_EDITION,
     PersonalDataConsent,
 )
-from app.modules.auth.domain.user import User, UserRole
+from app.modules.auth.domain.user import ROLES_AVAILABLE_AT_REGISTRATION, User, UserRole
 from app.modules.auth.domain.user_session import revoke_session, start_session
 
 
@@ -78,8 +78,11 @@ async def register_user(
     return session_token
 
 
+# Роль из формы. admin и другие служебные роли сюда не проходят:
+# для регистрации они такая же ошибка, как пустое поле
 def _parse_role(raw_role: str) -> UserRole | None:
     try:
-        return UserRole(raw_role)
+        role = UserRole(raw_role)
     except ValueError:
         return None
+    return role if role in ROLES_AVAILABLE_AT_REGISTRATION else None

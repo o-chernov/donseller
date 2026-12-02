@@ -1,0 +1,36 @@
+{# Иконки сайта: простые контурные SVG 24×24, нарисованы для Donseller —
+   без шрифтов иконок и запросов на чужие сайты. Цвет берут у текста.
+   Рядом с иконкой всегда есть подпись, поэтому экранные чтецы их пропускают #}
+{% macro icon(name) -%}
+  <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    {%- if name == "store" %}
+      <path d="M4 4h16l1 5H3z" />
+      <path d="M5 9v11h14V9" />
+      <path d="M10 20v-5h4v5" />
+    {%- elif name == "message" %}
+      <path d="M4 5h16v11H9l-5 4z" />
+    {%- elif name == "settings" %}
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    {%- elif name == "catalog" %}
+      <rect x="4" y="4" width="6" height="6" rx="1" />
+      <rect x="14" y="4" width="6" height="6" rx="1" />
+      <rect x="4" y="14" width="6" height="6" rx="1" />
+      <rect x="14" y="14" width="6" height="6" rx="1" />
+    {%- elif name == "shield" %}
+      <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
+      <path d="M9 12l2 2 4-4" />
+    {%- elif name == "package" %}
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+      <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+    {%- elif name == "search" %}
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-4-4" />
+    {%- elif name == "link" %}
+      <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+    {%- endif %}
+  </svg>
+{%- endmacro %}

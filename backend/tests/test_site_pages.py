@@ -1,8 +1,27 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from conftest import find_input, has_post_form, parse_page, register
+from app.modules.auth.domain.user import UserRole
+from app.modules.site.features.account.router import ACCOUNT_MENU_BY_ROLE
+from conftest import find_input, has_post_form, parse_page, query, register
 
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
+
+# Все разделы кабинета: главная своя у каждой роли, адрес у всех один
+ACCOUNT_PATHS = ("/account", "/account/messages", "/account/settings")
+
+
+# Роль admin при регистрации не выбрать: её назначают запросом в базе
+def make_admin(email: str = "ivan@example.com") -> None:
+    query("UPDATE users SET role = 'admin' WHERE email = :email", email=email)
+
+
+# Войти с нужной ролью: продавец и покупатель регистрируются сами,
+# админ — это продавец, которому роль поменяли в базе
+def sign_in_as(client: TestClient, role: str) -> None:
+    register(client, role="seller" if role == "admin" else role)
+    if role == "admin":
+        make_admin()
 
 
 def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> None:
@@ -80,8 +99,9 @@ def test_show_password_script_is_served(client: TestClient) -> None:
     assert "data-password-toggle" in response.text
 
 
-def test_account_page_sends_guest_to_login(client: TestClient) -> None:
-    response = client.get("/account", follow_redirects=False)
+@pytest.mark.parametrize("path", ACCOUNT_PATHS)
+def test_account_pages_send_guest_to_login(client: TestClient, path: str) -> None:
+    response = client.get(path, follow_redirects=False)
 
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
@@ -99,6 +119,73 @@ def test_account_page_is_private_and_has_logout(client: TestClient) -> None:
     assert has_post_form(page, "/logout")
     assert "ivan@example.com" in response.text
     assert "Продавец" in response.text
+
+
+# Главная кабинета и меню зависят от роли
+@pytest.mark.parametrize(
+    ("role", "home_title", "menu_paths"),
+    [
+        ("seller", "Моя точка", ("/account", "/account/messages", "/account/settings")),
+        ("buyer", "Каталог", ("/account", "/account/messages", "/account/settings")),
+        ("admin", "Управление", ("/account", "/account/settings")),
+    ],
+)
+def test_account_home_and_menu_depend_on_role(
+    client: TestClient, role: str, home_title: str, menu_paths: tuple[str, ...]
+) -> None:
+    sign_in_as(client, role)
+
+    response = client.get("/account")
+
+    assert response.status_code == 200
+    assert f"<title>{home_title} — Donseller</title>" in response.text
+    links = parse_page(response.text).links
+    for path in ACCOUNT_PATHS:
+        assert (path in links) == (path in menu_paths)
+
+
+# Раздела нет в меню роли — сервер его не показывает, а ведёт на главную кабинета
+def test_admin_is_sent_from_messages_to_account(client: TestClient) -> None:
+    sign_in_as(client, "admin")
+
+    response = client.get("/account/messages", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/account"
+
+
+@pytest.mark.parametrize("role", ["seller", "buyer"])
+def test_messages_are_open_to_seller_and_buyer(client: TestClient, role: str) -> None:
+    sign_in_as(client, role)
+
+    response = client.get("/account/messages", follow_redirects=False)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("role", "role_title"),
+    [("seller", "Продавец"), ("buyer", "Покупатель"), ("admin", "Администратор")],
+)
+def test_settings_show_email_status_and_role(
+    client: TestClient, role: str, role_title: str
+) -> None:
+    sign_in_as(client, role)
+
+    response = client.get("/account/settings", follow_redirects=False)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "ivan@example.com" in response.text
+    assert "Не подтверждена" in response.text
+    assert role_title in response.text
+
+
+# Роль без меню сломала бы кабинет ошибкой 500
+def test_every_role_has_account_menu() -> None:
+    assert set(ACCOUNT_MENU_BY_ROLE) == set(UserRole)
+    assert all(ACCOUNT_MENU_BY_ROLE.values())
 
 
 def test_signed_in_user_is_sent_from_login_and_register_to_account(client: TestClient) -> None:

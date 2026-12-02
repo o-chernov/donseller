@@ -1,0 +1,7 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/features/account/empty_state.html" import empty_state %}
+
+{# Каталог — главная кабинета покупателя. Пока заглушка #}
+{% block section %}
+  {{ empty_state("search", "Каталог скоро откроется", "Товары рыночных продавцов и магазинов Донецка: поиск, фильтры, страницы продавцов.") }}
+{% endblock %}

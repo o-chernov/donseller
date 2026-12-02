@@ -10,7 +10,8 @@
     {# Кнопка «Показать пароль». Только отдельный файл, без встроенных скриптов #}
     <script src="{{ url_for('static', path='js/password-visibility.js') }}" defer></script>
   </head>
-  <body>
+  {# Класс для body задаёт шаблон-наследник переменной body_class #}
+  <body{% if body_class %} class="{{ body_class }}"{% endif %}>
     {# Шапка: логотип ведёт на главную. У гостя — вход и регистрация,
        у вошедшего — кабинет и выход (формой POST с CSRF-токеном) #}
     <header class="site-header">

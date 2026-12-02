@@ -1,0 +1,68 @@
+{% extends "site/templates/base.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import role_name %}
+{% set current_page = "account" %}
+{% set body_class = "with-account-navigation" %}
+
+{# Каркас личного кабинета: меню разделов, кто вошёл, уведомления
+   и заголовок раздела. Разделы наследуют его и заполняют блок section.
+   Меню (menu) и текущий раздел (current_section) передаёт роутер
+   site/features/account/router.py. На телефоне меню прижато к низу
+   экрана, на широком экране оно колонкой слева #}
+
+{% block title %}{{ current_section.title }} — Donseller{% endblock %}
+
+{% block meta %}
+  <meta name="robots" content="noindex" />
+{% endblock %}
+
+{% block content %}
+  <div class="account">
+    <aside class="account__sidebar">
+      <nav class="account-navigation" aria-label="Разделы кабинета">
+        {% for section in menu %}
+          <a class="account-navigation__link" href="{{ section.path }}"{% if section == current_section %} aria-current="page"{% endif %}>
+            {{ icon(section.icon) }}
+            <span>{{ section.title }}</span>
+          </a>
+        {% endfor %}
+      </nav>
+
+      {# Кто вошёл. На телефоне блок скрыт: email и роль есть в «Настройках» #}
+      <div class="account-user">
+        <span class="account-user__avatar" aria-hidden="true">{{ current_user.email[0] | upper }}</span>
+        <div class="account-user__text">
+          <p class="account-user__email">{{ current_user.email }}</p>
+          <span class="role-badge">{{ role_name(current_user.role) }}</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="account__content">
+      <h1 class="account__title">{{ current_section.title }}</h1>
+
+      {% if notice == "password_changed" %}
+        <p class="notice notice--success" role="status">Пароль изменён. Входы на других устройствах завершены.</p>
+      {% elif notice == "confirmation_sent" %}
+        <p class="notice notice--success" role="status">Отправляем письмо на {{ current_user.email }} — оно придёт в течение нескольких минут.</p>
+      {% elif notice == "resend_limited" %}
+        <p class="notice notice--error" role="alert">Писем было слишком много. Попробуйте через 15 минут.</p>
+      {% endif %}
+
+      {# Пока email не подтверждён — напоминание и кнопка повторного письма #}
+      {% if not current_user.is_email_verified %}
+        <div class="notice notice--info">
+          <div>
+            <p>Подтвердите email: мы отправили письмо со ссылкой на {{ current_user.email }}.</p>
+            <form class="inline-form" method="post" action="/confirm-email/resend">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <button class="button-link" type="submit">Отправить ещё раз</button>
+            </form>
+          </div>
+        </div>
+      {% endif %}
+
+      {% block section %}{% endblock %}
+    </div>
+  </div>
+{% endblock %}

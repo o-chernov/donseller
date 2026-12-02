@@ -1,0 +1,14 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/features/account/empty_state.html" import empty_state %}
+
+{# Моя точка — главная кабинета продавца. Пока заглушка: здесь появятся
+   товары (добавление, поиск, описание, редактирование) и ссылка
+   на публичный каталог продавца #}
+{% block section %}
+  {{ empty_state("package", "Здесь будут ваши товары", "Добавление, поиск, описание и редактирование товаров, а ещё ссылка на ваш публичный каталог.") }}
+  <p class="panel account-hint">
+    {{ icon("link") }}
+    <span>Ссылка на каталог появится после первого товара</span>
+  </p>
+{% endblock %}

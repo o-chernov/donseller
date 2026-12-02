@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import (
@@ -74,8 +75,11 @@ def test_registration_rejects_password_with_email(client: TestClient) -> None:
     assert "Пароль не должен содержать ваш email" in response.text
 
 
-def test_registration_rejects_unknown_role(client: TestClient) -> None:
-    response = register(client, role="admin")
+# Сам человек выбирает только продавца или покупателя. Роль admin назначают
+# вручную: иначе админом стал бы любой, кто подделает форму
+@pytest.mark.parametrize("role", ["admin", "superuser"])
+def test_registration_accepts_only_seller_and_buyer(client: TestClient, role: str) -> None:
+    response = register(client, role=role)
 
     assert response.status_code == 400
     assert "Выберите: продавец или покупатель" in response.text
