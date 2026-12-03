@@ -1,6 +1,5 @@
 from fastapi.testclient import TestClient
 
-from app.modules.management_app.features.users.service import MAX_SHOWN_USERS, normalize_shown
 from conftest import make_admin, query, register
 
 # Раздел админа «Пользователи»: сначала новые, порциями по 50,
@@ -65,15 +64,6 @@ def test_more_button_adds_next_portion(client: TestClient) -> None:
 
     assert _rows(response.text) == 56
     assert "Показать ещё" not in response.text
-
-
-def test_shown_count_is_normalized() -> None:
-    assert normalize_shown(None) == 50
-    assert normalize_shown("abc") == 50
-    assert normalize_shown("0") == 50
-    assert normalize_shown("70") == 100
-    assert normalize_shown("150") == 150
-    assert normalize_shown("9" * 30) == MAX_SHOWN_USERS
 
 
 def test_bad_shown_in_address_shows_first_portion(client: TestClient) -> None:

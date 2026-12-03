@@ -10,6 +10,7 @@ from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
 from app.core.identifiers import parse_uuid
+from app.core.show_more import normalize_shown
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import AdminDep
 from app.modules.auth.domain.user import User
@@ -26,7 +27,6 @@ from app.modules.management_app.features.moderation.service import (
     approve_trade_point,
     load_product_queue,
     load_trade_point_queue,
-    normalize_shown,
     reject_product,
     reject_trade_point,
 )
@@ -89,7 +89,12 @@ async def trade_point_queue_page(
     notice: str | None = None,
 ) -> Response:
     return await _queue_page(
-        request, session, admin, ModeratedItemKind.TRADE_POINT, normalize_shown(shown), notice
+        request,
+        session,
+        admin,
+        ModeratedItemKind.TRADE_POINT,
+        normalize_shown(shown, QUEUE_PORTION_SIZE),
+        notice,
     )
 
 
@@ -102,7 +107,12 @@ async def product_queue_page(
     notice: str | None = None,
 ) -> Response:
     return await _queue_page(
-        request, session, admin, ModeratedItemKind.PRODUCT, normalize_shown(shown), notice
+        request,
+        session,
+        admin,
+        ModeratedItemKind.PRODUCT,
+        normalize_shown(shown, QUEUE_PORTION_SIZE),
+        notice,
     )
 
 
@@ -126,7 +136,7 @@ async def _decide(
     notice: str,
     decide: Callable[[], Awaitable[None]],
 ) -> Response:
-    shown = normalize_shown(raw_shown)
+    shown = normalize_shown(raw_shown, QUEUE_PORTION_SIZE)
     if not is_csrf_valid(request, csrf_token):
         return await _queue_page(request, session, admin, tab, shown, errors=[CsrfTokenInvalid()])
     try:

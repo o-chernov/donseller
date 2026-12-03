@@ -111,6 +111,19 @@ def test_block_comment_is_shown_to_user(client: TestClient) -> None:
     assert "Без дополнительных комментариев" not in page.text
 
 
+# Комментарий чистится как любой текст из формы: символ NUL PostgreSQL
+# не принял бы (ошибка 500), а перенос строки из браузера (\r\n) — один \n
+def test_block_comment_is_cleaned_of_control_characters(client: TestClient) -> None:
+    seller_id = _seller_and_admin(client)
+
+    response = _block(client, seller_id, reason="other", comment="Спам\x00 в описании\r\nвторая строка")
+
+    assert response.status_code == 303
+    assert _status() == "blocked"
+    [journal] = query("SELECT comment FROM user_blocks")
+    assert journal["comment"] == "Спам  в описании\nвторая строка"
+
+
 def test_other_reason_needs_comment(client: TestClient) -> None:
     seller_id = _seller_and_admin(client)
 

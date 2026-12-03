@@ -1,4 +1,3 @@
-import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import parse_uuid
+from app.core.show_more import normalize_shown
 from app.core.text_input import clean_single_line, search_key
 from app.modules.catalog.domain.city import find_city_name
 from app.modules.catalog.domain.errors import ProductNotFound
@@ -48,11 +48,9 @@ from app.modules.tariffs.domain.tariff import find_seller_tariff
 # (есть / нет, скрыть / показать, удалить). Наружу — только неизменяемые
 # объекты страницы, сущности из базы из сервиса не выходят
 
-# Список товаров растёт порциями по 50: «Показать ещё 50»
+# Список товаров растёт порциями по 50: «Показать ещё 50». Сколько товаров
+# показать, выравнивает core/show_more.py
 PRODUCTS_PORTION_SIZE = 50
-# Больше миллиона строк за раз не показываем: такое число в адресе —
-# опечатка или подбор, а базе слишком большой LIMIT не по силам
-MAX_SHOWN_PRODUCTS = 1_000_000
 SEARCH_MAX_LENGTH = 100
 
 
@@ -98,16 +96,6 @@ class ProductFilters:
         return params
 
 
-# Сколько товаров показать: кратно 50 и не меньше 50. Не число — 50
-def normalize_shown(raw_shown: str | None) -> int:
-    try:
-        requested = int(raw_shown) if raw_shown else PRODUCTS_PORTION_SIZE
-    except ValueError:
-        return PRODUCTS_PORTION_SIZE
-    requested = min(max(requested, PRODUCTS_PORTION_SIZE), MAX_SHOWN_PRODUCTS)
-    return math.ceil(requested / PRODUCTS_PORTION_SIZE) * PRODUCTS_PORTION_SIZE
-
-
 def _enum_or_none[EnumType: StrEnum](enum_type: type[EnumType], raw_value: str | None) -> EnumType | None:
     try:
         return enum_type(raw_value) if raw_value else None
@@ -130,7 +118,7 @@ def parse_filters(
         availability=_enum_or_none(Availability, availability),
         moderation_status=_enum_or_none(ModerationStatus, moderation),
         visibility=_enum_or_none(Visibility, visibility),
-        shown=normalize_shown(shown),
+        shown=normalize_shown(shown, PRODUCTS_PORTION_SIZE),
     )
 
 

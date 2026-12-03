@@ -8,6 +8,7 @@ from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
 from app.core.identifiers import parse_uuid
+from app.core.show_more import normalize_shown
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import AdminDep
 from app.modules.auth.domain.user import User
@@ -17,7 +18,6 @@ from app.modules.management_app.features.users.service import (
     USERS_PORTION_SIZE,
     block_user,
     list_latest_users,
-    normalize_shown,
     unblock_user,
 )
 
@@ -64,7 +64,9 @@ async def users_page(
     shown: str | None = None,
     notice: str | None = None,
 ) -> Response:
-    return await _users_page(request, session, admin, normalize_shown(shown), notice)
+    return await _users_page(
+        request, session, admin, normalize_shown(shown, USERS_PORTION_SIZE), notice
+    )
 
 
 # Заблокировать. После действия — тот же список той же длины с уведомлением.
@@ -81,7 +83,7 @@ async def block_user_form(
     shown: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form()] = "",
 ) -> Response:
-    shown_count = normalize_shown(shown)
+    shown_count = normalize_shown(shown, USERS_PORTION_SIZE)
     if not is_csrf_valid(request, csrf_token):
         return await _users_page(
             request, session, admin, shown_count, errors=[CsrfTokenInvalid()]
@@ -109,7 +111,7 @@ async def unblock_user_form(
     shown: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form()] = "",
 ) -> Response:
-    shown_count = normalize_shown(shown)
+    shown_count = normalize_shown(shown, USERS_PORTION_SIZE)
     if not is_csrf_valid(request, csrf_token):
         return await _users_page(
             request, session, admin, shown_count, errors=[CsrfTokenInvalid()]

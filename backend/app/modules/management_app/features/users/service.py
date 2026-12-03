@@ -1,4 +1,3 @@
-import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,11 +23,9 @@ from app.modules.management_app.domain.user_block import (
     parse_block_reason,
 )
 
-# Список растёт порциями по 50: «Показать ещё 50»
+# Список растёт порциями по 50: «Показать ещё 50». Сколько строк показать,
+# выравнивает core/show_more.py
 USERS_PORTION_SIZE = 50
-# Больше миллиона строк за раз не показываем: такое число в адресе —
-# опечатка или подбор, а базе слишком большой LIMIT не по силам
-MAX_SHOWN_USERS = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -48,16 +45,6 @@ class UsersList:
     rows: list[UserRow]
     # Есть ли пользователи дальше — тогда нужна кнопка «Показать ещё 50»
     has_more: bool
-
-
-# Сколько строк показать: кратно 50 и не меньше 50. Не число — 50
-def normalize_shown(raw_shown: str | None) -> int:
-    try:
-        requested = int(raw_shown) if raw_shown else USERS_PORTION_SIZE
-    except ValueError:
-        return USERS_PORTION_SIZE
-    requested = min(max(requested, USERS_PORTION_SIZE), MAX_SHOWN_USERS)
-    return math.ceil(requested / USERS_PORTION_SIZE) * USERS_PORTION_SIZE
 
 
 # Последние зарегистрированные, сначала новые. Три запроса: пользователи

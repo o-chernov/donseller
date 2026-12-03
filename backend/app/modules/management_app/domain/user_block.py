@@ -11,6 +11,7 @@ from uuid6 import uuid7
 
 from app.core.database import Base
 from app.core.errors import AppError, ValidationFailed
+from app.core.text_input import clean_multiline
 from app.modules.auth.domain.user import User, UserRole
 from app.modules.management_app.domain.errors import (
     BlockCommentRequired,
@@ -74,7 +75,9 @@ def ensure_can_be_blocked(user: User) -> None:
 
 
 # Причина из формы: категория обязательна, комментарий — до 500 символов.
-# Для «Другого нарушения» комментарий обязателен: иначе непонятно, за что
+# Для «Другого нарушения» комментарий обязателен: иначе непонятно, за что.
+# Комментарий чистится как любой текст из формы (core/text_input.py): символ
+# NUL PostgreSQL не принял бы, и вместо блокировки была бы ошибка 500
 def parse_block_reason(raw_reason: str, raw_comment: str) -> tuple[BlockReason, str | None]:
     errors: list[AppError] = []
     reason: BlockReason | None = None
@@ -83,7 +86,7 @@ def parse_block_reason(raw_reason: str, raw_comment: str) -> tuple[BlockReason, 
     except ValueError:
         errors.append(BlockReasonRequired())
 
-    comment = raw_comment.strip() or None
+    comment = clean_multiline(raw_comment) or None
     if comment is not None and len(comment) > BLOCK_COMMENT_MAX_LENGTH:
         errors.append(BlockCommentTooLong(max_length=BLOCK_COMMENT_MAX_LENGTH))
     if reason == BlockReason.OTHER and comment is None:

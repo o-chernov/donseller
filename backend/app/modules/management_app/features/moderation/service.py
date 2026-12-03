@@ -1,4 +1,3 @@
-import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -49,11 +48,9 @@ from app.modules.catalog.domain.trade_point import (
 # catalog; здесь — сценарий админа. Наружу — только неизменяемые объекты
 # страницы, сущности из базы из сервиса не выходят
 
-# Очередь растёт порциями по 50: «Показать ещё 50»
+# Очередь растёт порциями по 50: «Показать ещё 50». Сколько записей показать,
+# выравнивает core/show_more.py
 QUEUE_PORTION_SIZE = 50
-# Больше миллиона строк за раз не показываем: такое число в адресе —
-# опечатка или подбор, а базе слишком большой LIMIT не по силам
-MAX_SHOWN_ITEMS = 1_000_000
 
 
 # Прошлая проверка записи: решение, причина и какие поля текста изменились
@@ -123,16 +120,6 @@ class ProductQueue:
     items: tuple[ProductToCheck, ...]
     has_more: bool
     counts: QueueCounts
-
-
-# Сколько записей показать: кратно 50 и не меньше 50. Не число — 50
-def normalize_shown(raw_shown: str | None) -> int:
-    try:
-        requested = int(raw_shown) if raw_shown else QUEUE_PORTION_SIZE
-    except ValueError:
-        return QUEUE_PORTION_SIZE
-    requested = min(max(requested, QUEUE_PORTION_SIZE), MAX_SHOWN_ITEMS)
-    return math.ceil(requested / QUEUE_PORTION_SIZE) * QUEUE_PORTION_SIZE
 
 
 def _previous_check(
