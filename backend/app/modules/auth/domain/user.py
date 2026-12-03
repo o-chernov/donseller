@@ -7,7 +7,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from uuid6 import uuid7
 
 from app.core.database import Base
-from app.modules.auth.domain.errors import AccountBlocked
 
 # Длина email по стандарту: 64 символа до @ и 255 после
 EMAIL_MAX_LENGTH = 320
@@ -40,14 +39,27 @@ class User(Base):
     role: Mapped[UserRole]
     status: Mapped[UserStatus] = mapped_column(default=UserStatus.ACTIVE)
     is_email_verified: Mapped[bool] = mapped_column(server_default=false())
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Индекс — для списка пользователей «сначала новые»
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     updated_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now()
     )
 
 
-# Можно ли пользователю быть на сайте. Одно правило для формы входа
-# и для проверки сессии на каждой странице
-def ensure_user_can_sign_in(user: User) -> None:
-    if user.status != UserStatus.ACTIVE:
-        raise AccountBlocked()
+# Заблокирован ли пользователь. Заблокированный входит и выходит, видит
+# причину блокировки, а разделы кабинета ему закрыты. Одно правило
+# для всех проверок
+def is_user_blocked(user: User) -> bool:
+    return user.status == UserStatus.BLOCKED
+
+
+# Закрыть пользователю доступ к сайту. Кто, когда и почему блокирует,
+# решает модуль управления: он вызывает это правило в своей транзакции
+# и сам её коммитит
+def block_access(user: User) -> None:
+    user.status = UserStatus.BLOCKED
+
+
+# Вернуть доступ. Транзакцию закрывает вызвавший сервис
+def restore_access(user: User) -> None:
+    user.status = UserStatus.ACTIVE

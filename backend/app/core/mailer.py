@@ -11,10 +11,13 @@ SMTP_TIMEOUT_SECONDS = 10
 SMTP_IMPLICIT_TLS_PORT = 465
 
 
-# Отправить текстовое письмо через SMTP. Только с шифрованием и проверкой
-# сертификата сервера. Ошибки (smtplib.SMTPException, OSError) поднимаются
-# наверх: задача Celery повторит отправку
-def send_email(recipient: str, subject: str, text: str) -> None:
+# Отправить письмо через SMTP. Внутри два варианта (multipart/alternative):
+# сначала текст, потом HTML. Почтовая программа показывает последний вариант,
+# который умеет, — то есть HTML, а текст остаётся запасным.
+# Только с шифрованием и проверкой сертификата сервера. Ошибки
+# (smtplib.SMTPException, OSError) поднимаются наверх: задача Celery
+# повторит отправку
+def send_email(recipient: str, subject: str, text: str, html: str) -> None:
     message = EmailMessage()
     message["From"] = settings.SMTP_FROM
     message["To"] = recipient
@@ -22,6 +25,7 @@ def send_email(recipient: str, subject: str, text: str) -> None:
     message["Date"] = formatdate()
     message["Message-ID"] = make_msgid(domain=_sender_domain())
     message.set_content(text)
+    message.add_alternative(html, subtype="html")
 
     tls_context = ssl.create_default_context()
     if settings.SMTP_PORT == SMTP_IMPLICIT_TLS_PORT:

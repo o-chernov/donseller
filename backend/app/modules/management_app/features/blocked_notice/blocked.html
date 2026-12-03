@@ -1,0 +1,42 @@
+{% extends "site/templates/base.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "management_app/templates/block_reasons.html" import block_reason_name %}
+{% set current_page = "account" %}
+
+{% block title %}Аккаунт заблокирован — Donseller{% endblock %}
+
+{% block meta %}
+  <meta name="robots" content="noindex" />
+{% endblock %}
+
+{# Страница заблокированного: причина, дата и контакты для разблокировки
+   и претензий. Разделы кабинета ему закрыты — можно только выйти.
+   Если журнала нет (заблокировали SQL-запросом), причина неизвестна #}
+{% block content %}
+  <section class="blocked-card" aria-labelledby="blocked-title">
+    <span class="blocked-card__icon">{{ icon("lock") }}</span>
+    <h1 class="blocked-card__title" id="blocked-title">Аккаунт заблокирован</h1>
+    {% if block %}
+      <p>Блокировка, нарушение правил сайта: {{ block_reason_name(block.reason) }}.</p>
+      {% if block.comment %}
+        <p class="blocked-card__comment">Комментарий администрации: {{ block.comment }}</p>
+      {% else %}
+        <p class="blocked-card__muted">Без дополнительных комментариев от администрации сайта.</p>
+      {% endif %}
+      <p class="blocked-card__date">Дата блокировки: {{ block.created_at | display_date }}</p>
+    {% else %}
+      <p>Блокировка, нарушение правил сайта.</p>
+    {% endif %}
+
+    <div class="blocked-card__contacts">
+      <p>Чтобы оспорить блокировку или задать вопрос, напишите администрации:</p>
+      <p>Почта: <a href="mailto:chernovoleg721@yandex.ru">chernovoleg721@yandex.ru</a></p>
+      <p>Telegram: <a href="https://t.me/chernov_developer" target="_blank" rel="noopener">@chernov_developer<span class="visually-hidden"> (откроется в новой вкладке)</span></a></p>
+    </div>
+
+    <form class="blocked-card__logout" method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button class="button button--secondary button--full-width" type="submit">Выйти</button>
+    </form>
+  </section>
+{% endblock %}

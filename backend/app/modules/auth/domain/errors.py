@@ -59,11 +59,6 @@ class InvalidCredentials(AppError):
     status_code = 400
 
 
-class AccountBlocked(AppError):
-    code = "AUTH_ACCOUNT_BLOCKED"
-    status_code = 403
-
-
 # Параметр retry_after_seconds — через сколько секунд можно снова
 class TooManyAttempts(AppError):
     code = "AUTH_TOO_MANY_ATTEMPTS"
@@ -77,4 +72,24 @@ class ConfirmationLinkInvalid(AppError):
 
 class PasswordResetLinkInvalid(AppError):
     code = "AUTH_PASSWORD_RESET_LINK_INVALID"
+    status_code = 400
+
+
+# Смена пароля в кабинете: текущий пароль введён неверно
+class CurrentPasswordInvalid(AppError):
+    code = "AUTH_CURRENT_PASSWORD_INVALID"
+    status_code = 400
+    field = "current_password"
+
+
+# Неверный код из письма. Параметр attempts_left — сколько попыток осталось
+class PasswordChangeCodeInvalid(AppError):
+    code = "AUTH_PASSWORD_CHANGE_CODE_INVALID"
+    status_code = 400
+    field = "code"
+
+
+# Код больше не действует: истёк, сгорел после ошибок или смену не начинали
+class PasswordChangeExpired(AppError):
+    code = "AUTH_PASSWORD_CHANGE_EXPIRED"
     status_code = 400

@@ -56,6 +56,22 @@ def test_reset_request_answers_the_same_for_any_email(client: TestClient) -> Non
     assert "Проверьте почту" in client.get("/password-reset?sent=true").text
 
 
+# Заблокированный, забыв пароль, тоже получает письмо: иначе он не сможет
+# войти и узнать причину блокировки
+def test_blocked_user_can_reset_password(client: TestClient) -> None:
+    register(client)
+    log_out(client)
+    query("UPDATE users SET status = 'blocked'")
+
+    _request_reset(client, "ivan@example.com")
+    response = _set_new_password(client, _reset_token())
+
+    events = query("SELECT name FROM outbox_events WHERE name = 'auth.password_reset_requested'")
+    assert len(events) == 1
+    assert response.status_code == 303
+    assert client.get("/account", follow_redirects=False).headers["location"] == "/account/blocked"
+
+
 def test_reset_emails_are_limited_per_address(client: TestClient) -> None:
     register(client)
     log_out(client)

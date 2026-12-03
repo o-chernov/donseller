@@ -11,12 +11,17 @@ from sqlalchemy import text
 from app.core.cookies import PendingCookiesMiddleware
 from app.core.database import SessionDep, engine
 from app.core.settings import settings
-from app.modules.auth.dependencies import LoginRequired
+from app.modules.auth.dependencies import ActiveAccountRequired, LoginRequired, RoleNotAllowed
+from app.modules.auth.features.change_password.router import router as change_password_router
 from app.modules.auth.features.confirm_email.router import router as confirm_email_router
 from app.modules.auth.features.login.router import router as login_router
 from app.modules.auth.features.logout.router import router as logout_router
 from app.modules.auth.features.password_reset.router import router as password_reset_router
 from app.modules.auth.features.register.router import router as register_router
+from app.modules.management_app.features.blocked_notice.router import (
+    router as blocked_notice_router,
+)
+from app.modules.management_app.features.users.router import router as users_router
 from app.modules.site.features.account.router import router as account_router
 from app.modules.site.features.home.router import router as home_router
 from app.modules.site.features.privacy.router import router as privacy_router
@@ -56,6 +61,9 @@ app.include_router(logout_router)
 app.include_router(confirm_email_router)
 app.include_router(password_reset_router)
 app.include_router(account_router)
+app.include_router(change_password_router)
+app.include_router(users_router)
+app.include_router(blocked_notice_router)
 app.include_router(privacy_router)
 app.mount("/static", StaticFiles(directory=SITE_STATIC_DIR), name="static")
 
@@ -65,6 +73,21 @@ app.mount("/static", StaticFiles(directory=SITE_STATIC_DIR), name="static")
 @app.exception_handler(LoginRequired)
 async def redirect_to_login(request: Request, exc: LoginRequired) -> RedirectResponse:
     return RedirectResponse("/login", status_code=303)
+
+
+# Раздел кабинета, а аккаунт заблокирован — на страницу с причиной
+# и контактами (модуль управления)
+@app.exception_handler(ActiveAccountRequired)
+async def redirect_to_blocked_notice(
+    request: Request, exc: ActiveAccountRequired
+) -> RedirectResponse:
+    return RedirectResponse("/account/blocked", status_code=303)
+
+
+# Раздел чужой роли — в свой кабинет
+@app.exception_handler(RoleNotAllowed)
+async def redirect_to_own_account(request: Request, exc: RoleNotAllowed) -> RedirectResponse:
+    return RedirectResponse("/account", status_code=303)
 
 
 @app.get("/health")

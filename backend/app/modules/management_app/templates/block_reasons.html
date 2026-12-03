@@ -1,0 +1,17 @@
+{# Названия причин блокировки по коду: BlockReason
+   в management_app/domain/user_block.py #}
+{% macro block_reason_name(reason) -%}
+  {%- if reason == "spam" -%}
+    Спам
+  {%- elif reason == "fraud" -%}
+    Мошенничество
+  {%- elif reason == "prohibited_goods" -%}
+    Запрещённые товары
+  {%- elif reason == "misleading_info" -%}
+    Недостоверная информация о товарах
+  {%- elif reason == "abuse" -%}
+    Оскорбления и грубость
+  {%- elif reason == "other" -%}
+    Другое нарушение
+  {%- endif -%}
+{%- endmacro %}

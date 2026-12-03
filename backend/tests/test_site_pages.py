@@ -3,25 +3,12 @@ from fastapi.testclient import TestClient
 
 from app.modules.auth.domain.user import UserRole
 from app.modules.site.features.account.router import ACCOUNT_MENU_BY_ROLE
-from conftest import find_input, has_post_form, parse_page, query, register
+from conftest import find_input, has_post_form, parse_page, register, sign_in_as
 
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
 
-# Все разделы кабинета: главная своя у каждой роли, адрес у всех один
-ACCOUNT_PATHS = ("/account", "/account/messages", "/account/settings")
-
-
-# Роль admin при регистрации не выбрать: её назначают запросом в базе
-def make_admin(email: str = "ivan@example.com") -> None:
-    query("UPDATE users SET role = 'admin' WHERE email = :email", email=email)
-
-
-# Войти с нужной ролью: продавец и покупатель регистрируются сами,
-# админ — это продавец, которому роль поменяли в базе
-def sign_in_as(client: TestClient, role: str) -> None:
-    register(client, role="seller" if role == "admin" else role)
-    if role == "admin":
-        make_admin()
+# Все разделы кабинета из всех модулей
+ACCOUNT_PATHS = ("/account", "/account/messages", "/account/settings", "/account/users")
 
 
 def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> None:
@@ -121,13 +108,13 @@ def test_account_page_is_private_and_has_logout(client: TestClient) -> None:
     assert "Продавец" in response.text
 
 
-# Главная кабинета и меню зависят от роли
+# Главная кабинета и меню зависят от роли. У админа главная — «Пользователи»
 @pytest.mark.parametrize(
     ("role", "home_title", "menu_paths"),
     [
         ("seller", "Моя точка", ("/account", "/account/messages", "/account/settings")),
         ("buyer", "Каталог", ("/account", "/account/messages", "/account/settings")),
-        ("admin", "Управление", ("/account", "/account/settings")),
+        ("admin", "Пользователи", ("/account", "/account/users", "/account/settings")),
     ],
 )
 def test_account_home_and_menu_depend_on_role(
@@ -142,6 +129,34 @@ def test_account_home_and_menu_depend_on_role(
     links = parse_page(response.text).links
     for path in ACCOUNT_PATHS:
         assert (path in links) == (path in menu_paths)
+
+
+def test_admin_home_leads_to_users_with_notice(client: TestClient) -> None:
+    sign_in_as(client, "admin")
+
+    response = client.get("/account?notice=password_changed", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/account/users?notice=password_changed"
+    assert "Пароль изменён" in client.get(response.headers["location"]).text
+
+
+# Меню совпадает с доступом: пункты меню открываются, чужие разделы — нет.
+# Доступ проверяют зависимости auth у каждого адреса, меню — список в site
+@pytest.mark.parametrize("role", ["seller", "buyer", "admin"])
+def test_menu_matches_access(client: TestClient, role: str) -> None:
+    sign_in_as(client, role)
+    menu_paths = {section.path for section in ACCOUNT_MENU_BY_ROLE[UserRole(role)]}
+
+    for path in ACCOUNT_PATHS:
+        response = client.get(path, follow_redirects=False)
+        if path == "/account" and role == "admin":
+            assert response.headers["location"] == "/account/users"
+        elif path in menu_paths:
+            assert response.status_code == 200, path
+        else:
+            assert response.status_code == 303, path
+            assert response.headers["location"] == "/account"
 
 
 # Раздела нет в меню роли — сервер его не показывает, а ведёт на главную кабинета

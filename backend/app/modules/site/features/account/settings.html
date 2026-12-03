@@ -1,7 +1,8 @@
 {% extends "site/templates/account_layout.html" %}
 {% from "site/templates/messages.html" import role_name %}
+{% set page_title = "Настройки" %}
 
-{# Настройки: данные аккаунта. Кнопка выхода — в шапке сайта #}
+{# Настройки: данные аккаунта и смена пароля. Кнопка выхода — в шапке сайта #}
 {% block section %}
   <div class="panel">
     <h2 class="panel__title">Профиль</h2>
@@ -25,5 +26,11 @@
         <dd class="profile-list__value"><span class="role-badge">{{ role_name(current_user.role) }}</span></dd>
       </div>
     </dl>
+  </div>
+
+  <div class="panel">
+    <h2 class="panel__title">Пароль</h2>
+    <p class="panel__text">Новый пароль подтверждается кодом из письма на {{ current_user.email }}.</p>
+    <a class="button button--secondary" href="/account/settings/password">Сменить пароль</a>
   </div>
 {% endblock %}

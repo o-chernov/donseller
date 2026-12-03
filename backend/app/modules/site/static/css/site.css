@@ -786,6 +786,292 @@ a:hover {
   color: var(--color-warning);
 }
 
+/* Текст под заголовком раздела и в карточке */
+.account__lead {
+  color: var(--color-text-secondary);
+}
+
+.panel__text {
+  margin: 6px 0 14px;
+  color: var(--color-text-secondary);
+}
+
+/* Широкий раздел — таблица пользователей */
+.account__content--wide {
+  max-width: none;
+}
+
+/* Форма внутри карточки кабинета */
+.form--flush {
+  margin-top: 0;
+}
+
+.form__note {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+
+.form__cancel {
+  justify-self: center;
+  font-weight: 600;
+}
+
+/* Под формой кода: «Отправить код ещё раз» и «Начать заново» */
+.form__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.form__footer .inline-form {
+  margin: 0;
+}
+
+.form-field__optional {
+  color: var(--color-text-hint);
+  font-weight: 400;
+}
+
+.form-field__textarea {
+  min-height: 96px;
+  padding: 10px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Поле кода из письма: крупные цифры с разрядкой */
+.code-input {
+  max-width: 220px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+}
+
+/* Красные кнопки — только для блокировки. Белый на красном — 6,5:1 */
+.button--danger {
+  background: var(--color-error);
+  color: #ffffff;
+}
+
+.button--danger:hover {
+  background: #991b1b;
+  color: #ffffff;
+}
+
+.button--danger-outline {
+  background: var(--color-surface);
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.button--danger-outline:hover {
+  background: var(--color-error-background);
+  color: var(--color-error);
+}
+
+/* Статус пользователя в списке */
+.status-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-badge--active {
+  background: var(--color-success-background);
+  color: var(--color-success);
+}
+
+.status-badge--blocked {
+  background: var(--color-error-background);
+  color: var(--color-error);
+}
+
+/* Таблица пользователей. На телефоне каждая строка — карточка: подпись
+   колонки слева (из data-label), значение справа. От 768px — обычная
+   таблица (медиазапрос в конце файла) */
+.panel--table {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.users-table thead {
+  display: none;
+}
+
+.users-table tr {
+  display: block;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.users-table tbody tr:first-child {
+  border-top: 0;
+}
+
+.users-table td {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  text-align: right;
+}
+
+.users-table td::before {
+  content: attr(data-label);
+  flex: none;
+  color: var(--color-text-hint);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.users-table__email {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.users-table__status {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.users-table__note {
+  color: var(--color-text-hint);
+  font-size: 13px;
+}
+
+.users-table__action {
+  justify-content: flex-start;
+  padding-top: 10px;
+}
+
+.users-table__action::before {
+  display: none;
+}
+
+/* Прочерк «нет действий» нужен только в колонке таблицы, в карточке — лишний */
+.users-table__none {
+  display: none;
+  color: var(--color-text-hint);
+}
+
+.users-more {
+  justify-self: start;
+}
+
+/* Всплывающее окно подтверждения (HTML-атрибут popover, без JavaScript).
+   Закрытое окно прячет сам браузер, поэтому display у .dialog не задаём */
+.dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.dialog::backdrop {
+  background: rgb(28 25 23 / 45%);
+}
+
+.dialog__form {
+  display: grid;
+  gap: 16px;
+}
+
+.dialog__title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dialog__text {
+  color: var(--color-text-secondary);
+}
+
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Страница заблокированного аккаунта: причина, дата и контакты */
+.blocked-card {
+  display: grid;
+  gap: 12px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 24px 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.blocked-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--color-error-background);
+  color: var(--color-error);
+}
+
+.blocked-card__title {
+  font-size: clamp(24px, 6vw, 30px);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.blocked-card__comment {
+  overflow-wrap: anywhere;
+}
+
+.blocked-card__muted {
+  color: var(--color-text-secondary);
+}
+
+.blocked-card__date {
+  color: var(--color-text-hint);
+  font-size: 14px;
+}
+
+.blocked-card__contacts {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+  font-size: 15px;
+}
+
+.blocked-card__logout {
+  margin: 8px 0 0;
+}
+
 /* Документы: политика обработки персональных данных и подобные тексты */
 .document {
   max-width: 760px;
@@ -954,5 +1240,73 @@ a:hover {
     margin-top: 20px;
     padding-top: 20px;
     border-top: 1px solid var(--color-line);
+  }
+
+  .blocked-card {
+    padding: 32px;
+  }
+}
+
+/* Пользователи — обычной таблицей, когда колонке раздела хватает ширины
+   на семь столбцов (~800px). Уже — карточками, без прокрутки вбок */
+@media (min-width: 1024px) {
+  .users-table {
+    font-size: 14px;
+  }
+
+  .users-table thead {
+    display: table-header-group;
+  }
+
+  .users-table th {
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--color-line);
+    color: var(--color-text-hint);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    vertical-align: bottom;
+  }
+
+  .users-table tr {
+    display: table-row;
+    padding: 0;
+    border: 0;
+  }
+
+  .users-table td {
+    display: table-cell;
+    padding: 12px 8px;
+    border-top: 1px solid var(--color-line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  /* В таблице email переносится только в удобных местах: после @ и дефиса.
+     С переносом «где угодно» таблица сжала бы колонку до пары букв */
+  .users-table__email {
+    overflow-wrap: break-word;
+  }
+
+  .users-table .button--small {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .users-table tbody tr:first-child td {
+    border-top: 0;
+  }
+
+  .users-table td::before {
+    content: none;
+  }
+
+  .users-table__status {
+    justify-items: start;
+  }
+
+  .users-table__none {
+    display: inline;
   }
 }

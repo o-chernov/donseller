@@ -1,97 +1,108 @@
 from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.core.templating import templates
-from app.modules.auth.dependencies import CurrentUserDep
+from app.modules.auth.dependencies import ActiveUserDep, require_role
 from app.modules.auth.domain.user import User, UserRole
 
 # Уведомления, с которыми сюда возвращают другие страницы
 # (/account?notice=…). Текст каждого — в шаблоне, неизвестные не показываем
 ACCOUNT_NOTICES = frozenset({"confirmation_sent", "resend_limited", "password_changed"})
 
-SECTION_TEMPLATES_DIR = "site/features/account"
 
-
-# Раздел кабинета: адрес, название в меню, иконка
-# (имя из site/templates/icons.html) и шаблон страницы
+# Раздел кабинета в меню: адрес, название и иконка
+# (имя из site/templates/icons.html)
 @dataclass(frozen=True)
 class AccountSection:
     path: str
     title: str
     icon: str
-    template: str
+
+    # Открыт ли раздел: адрес совпадает или вложен в него
+    # (/account/settings/password — это «Настройки»). Главная /account
+    # подсвечивается только сама, иначе она была бы открыта всегда
+    def is_current(self, path: str) -> bool:
+        if path == self.path:
+            return True
+        return self.path != "/account" and path.startswith(self.path + "/")
 
 
-# Главная кабинета у каждой роли своя, а адрес у всех один — /account
-SELLER_POINT = AccountSection(
-    "/account", "Моя точка", "store", f"{SECTION_TEMPLATES_DIR}/point.html"
-)
-BUYER_CATALOG = AccountSection(
-    "/account", "Каталог", "catalog", f"{SECTION_TEMPLATES_DIR}/catalog.html"
-)
-MANAGEMENT = AccountSection(
-    "/account", "Управление", "shield", f"{SECTION_TEMPLATES_DIR}/management.html"
-)
-MESSAGES = AccountSection(
-    "/account/messages", "Сообщения", "message", f"{SECTION_TEMPLATES_DIR}/messages.html"
-)
-SETTINGS = AccountSection(
-    "/account/settings", "Настройки", "settings", f"{SECTION_TEMPLATES_DIR}/settings.html"
-)
+# Главная кабинета у продавца и покупателя своя, а адрес у обоих один — /account
+SELLER_POINT = AccountSection("/account", "Моя точка", "store")
+BUYER_CATALOG = AccountSection("/account", "Каталог", "catalog")
+USERS = AccountSection("/account/users", "Пользователи", "users")
+MESSAGES = AccountSection("/account/messages", "Сообщения", "message")
+SETTINGS = AccountSection("/account/settings", "Настройки", "settings")
 
 # Меню каждой роли по порядку, первый раздел — главная кабинета.
-# По этому же списку проверяется доступ: раздела нет в меню роли — нет и доступа
+# Доступ к разделам проверяют зависимости auth у каждого адреса,
+# а совпадение меню с доступом — тест
 ACCOUNT_MENU_BY_ROLE: dict[UserRole, tuple[AccountSection, ...]] = {
     UserRole.SELLER: (SELLER_POINT, MESSAGES, SETTINGS),
     UserRole.BUYER: (BUYER_CATALOG, MESSAGES, SETTINGS),
-    UserRole.ADMIN: (MANAGEMENT, SETTINGS),
+    UserRole.ADMIN: (USERS, SETTINGS),
 }
+
+# Главные страницы, которые рисует этот модуль. У админа главная — раздел
+# «Пользователи» модуля управления, туда /account и ведёт
+HOME_TEMPLATES = {
+    UserRole.SELLER: "site/features/account/point.html",
+    UserRole.BUYER: "site/features/account/catalog.html",
+}
+
+
+def account_menu(role: UserRole) -> tuple[AccountSection, ...]:
+    return ACCOUNT_MENU_BY_ROLE[role]
+
+
+# Меню нужно страницам кабинета из любого модуля (auth, management_app).
+# Функция в шаблонах избавляет их от импорта модуля site
+templates.env.globals["account_menu"] = account_menu
+
+SellerOrBuyerDep = Annotated[User, Depends(require_role(UserRole.SELLER, UserRole.BUYER))]
 
 # Страницы сайта — не часть API, в документацию их не включаем
 router = APIRouter(include_in_schema=False)
 
 
-# Страница раздела. Чужой раздел не показываем, а ведём на свою главную кабинета.
-# no-store: после выхода браузер не покажет страницу из кэша кнопкой «Назад»
-def _section_page(
-    request: Request, user: User, section: AccountSection, notice: str | None
-) -> Response:
-    menu = ACCOUNT_MENU_BY_ROLE[user.role]
-    if section not in menu:
-        return RedirectResponse("/account", status_code=303)
+# Страница кабинета. no-store: после выхода браузер не покажет её из кэша
+# кнопкой «Назад»
+def _page(request: Request, user: User, template_name: str, notice: str | None) -> Response:
     return templates.TemplateResponse(
         request,
-        section.template,
-        {
-            "current_user": user,
-            "menu": menu,
-            "current_section": section,
-            "notice": notice if notice in ACCOUNT_NOTICES else None,
-        },
+        template_name,
+        {"current_user": user, "notice": notice if notice in ACCOUNT_NOTICES else None},
         headers={"Cache-Control": "no-store"},
     )
 
 
-# Личный кабинет — только для вошедших: CurrentUserDep отправляет гостя на вход.
-# Главная — первый раздел меню роли
+# Главная кабинета. Гостя ActiveUserDep ведёт на вход, заблокированного —
+# на страницу с причиной блокировки. Главную из другого модуля (у админа)
+# открываем редиректом, уведомление передаём дальше
 @router.get("/account", response_class=HTMLResponse)
 async def account_home_page(
-    request: Request, user: CurrentUserDep, notice: str | None = None
+    request: Request, user: ActiveUserDep, notice: str | None = None
 ) -> Response:
-    return _section_page(request, user, ACCOUNT_MENU_BY_ROLE[user.role][0], notice)
+    template_name = HOME_TEMPLATES.get(user.role)
+    if template_name is None:
+        home_path = ACCOUNT_MENU_BY_ROLE[user.role][0].path
+        notice_query = f"?notice={notice}" if notice in ACCOUNT_NOTICES else ""
+        return RedirectResponse(home_path + notice_query, status_code=303)
+    return _page(request, user, template_name, notice)
 
 
 @router.get("/account/messages", response_class=HTMLResponse)
 async def messages_page(
-    request: Request, user: CurrentUserDep, notice: str | None = None
+    request: Request, user: SellerOrBuyerDep, notice: str | None = None
 ) -> Response:
-    return _section_page(request, user, MESSAGES, notice)
+    return _page(request, user, "site/features/account/messages.html", notice)
 
 
 @router.get("/account/settings", response_class=HTMLResponse)
 async def settings_page(
-    request: Request, user: CurrentUserDep, notice: str | None = None
+    request: Request, user: ActiveUserDep, notice: str | None = None
 ) -> Response:
-    return _section_page(request, user, SETTINGS, notice)
+    return _page(request, user, "site/features/account/settings.html", notice)

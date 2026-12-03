@@ -1,0 +1,32 @@
+{# Части HTML-писем. Цвета — как на сайте, контраст с фоном не ниже 4,5:1 #}
+
+{# Заголовок письма #}
+{% macro title(text) -%}
+  <h1 style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:22px;line-height:28px;font-weight:bold;color:#1c1917;">{{ text }}</h1>
+{%- endmacro %}
+
+{# Абзац. Текст — между call и endcall; muted — второстепенный, помельче #}
+{% macro paragraph(muted=false) -%}
+  <p style="margin:0 0 16px;font-size:{{ '14px' if muted else '16px' }};line-height:{{ '22px' if muted else '24px' }};color:{{ '#57534e' if muted else '#1c1917' }};">{{ caller() }}</p>
+{%- endmacro %}
+
+{# Кнопка-ссылка. Таблица вокруг ссылки — так кнопку рисуют и Outlook, и Gmail #}
+{% macro button(url, label) -%}
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">
+    <tr>
+      <td style="border-radius:10px;background-color:#c44700;">
+        <a href="{{ url }}" style="display:inline-block;padding:14px 24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:20px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:10px;">{{ label }}</a>
+      </td>
+    </tr>
+  </table>
+{%- endmacro %}
+
+{# Ссылка текстом под кнопкой: если кнопка не открывается #}
+{% macro link_fallback(url) -%}
+  <p style="margin:8px 0 0;padding-top:16px;border-top:1px solid #e7e5e4;font-size:13px;line-height:20px;color:#78716c;">Если кнопка не открывается, скопируйте ссылку в браузер:<br /><a href="{{ url }}" style="color:#c44700;word-break:break-all;">{{ url }}</a></p>
+{%- endmacro %}
+
+{# Код подтверждения крупными цифрами #}
+{% macro code_box(code) -%}
+  <p style="margin:8px 0 24px;padding:16px;border-radius:12px;background-color:#fff3eb;font-family:Arial,Helvetica,sans-serif;font-size:34px;line-height:40px;font-weight:bold;letter-spacing:8px;text-align:center;color:#a33b00;">{{ code }}</p>
+{%- endmacro %}

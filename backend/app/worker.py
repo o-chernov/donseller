@@ -8,6 +8,7 @@ from app.core.outbox import relay_outbox_events
 from app.core.settings import settings
 from app.modules.auth.domain.events import AuthEvent
 from app.modules.auth.subscribers.send_email_confirmation import send_email_confirmation
+from app.modules.auth.subscribers.send_password_change_code import send_password_change_code
 from app.modules.auth.subscribers.send_password_changed_notice import (
     send_password_changed_notice,
 )
@@ -42,6 +43,7 @@ EVENT_SUBSCRIBERS = {
     AuthEvent.USER_REGISTERED: [send_email_confirmation],
     AuthEvent.EMAIL_CONFIRMATION_REQUESTED: [send_email_confirmation],
     AuthEvent.PASSWORD_RESET_REQUESTED: [send_password_reset_link],
+    AuthEvent.PASSWORD_CHANGE_REQUESTED: [send_password_change_code],
     AuthEvent.PASSWORD_CHANGED: [send_password_changed_notice],
 }
 

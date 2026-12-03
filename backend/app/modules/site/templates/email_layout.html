@@ -1,0 +1,38 @@
+{# Общий макет HTML-писем. Вёрстка таблицами, стили — в атрибутах style:
+   так письмо одинаково показывают почтовые программы, в том числе те,
+   что не понимают тег style. Логотип — текстом: картинки многие программы
+   по умолчанию скрывают. Письмо задаёт subject (заголовок окна),
+   блок preheader (строка-анонс в списке писем) и блок content.
+   Минус в конце комментария убирает перевод строки перед doctype -#}
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>{{ subject }}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#fafaf9;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">{% block preheader %}{% endblock %}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#fafaf9;">
+      <tr>
+        <td align="center" style="padding:32px 16px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+            <tr>
+              <td style="padding:0 4px 16px;font-family:Arial,Helvetica,sans-serif;font-size:22px;line-height:28px;font-weight:bold;color:#c44700;">Donseller</td>
+            </tr>
+            <tr>
+              <td style="padding:32px 28px;background-color:#ffffff;border:1px solid #e7e5e4;border-radius:16px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:#1c1917;">
+                {% block content %}{% endblock %}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px 4px 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;color:#78716c;">Письмо отправлено автоматически, отвечать на него не нужно. © Donseller</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

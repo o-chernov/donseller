@@ -1,0 +1,12 @@
+{% extends "site/templates/email_layout.html" %}
+{% from "site/templates/email_parts.html" import title, paragraph, button, link_fallback %}
+
+{% block preheader %}Подтвердите email, чтобы пользоваться Donseller.{% endblock %}
+
+{% block content %}
+  {{ title("Подтвердите email") }}
+  {% call paragraph() %}Здравствуйте! Вы зарегистрировались на Donseller. Чтобы подтвердить email, нажмите кнопку.{% endcall %}
+  {{ button(link, "Подтвердить email") }}
+  {% call paragraph(muted=true) %}Ссылка действует {{ link_lifetime }} Если вы не регистрировались на Donseller, просто не обращайте внимания на это письмо.{% endcall %}
+  {{ link_fallback(link) }}
+{% endblock %}

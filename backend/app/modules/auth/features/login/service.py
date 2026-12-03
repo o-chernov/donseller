@@ -14,14 +14,15 @@ from app.modules.auth.domain.login_attempt import (
     forget_login_attempts,
 )
 from app.modules.auth.domain.password_policy import PASSWORD_MAX_LENGTH, normalize_password
-from app.modules.auth.domain.user import User, ensure_user_can_sign_in
+from app.modules.auth.domain.user import User
 from app.modules.auth.domain.user_session import revoke_session, start_session
 
 
 # Вход по email и паролю. Возвращает ключ новой сессии, а сессию из прежней
 # cookie этого браузера отзывает: новый вход заменяет старый.
-# Порядок важен: счётчик попыток коммитится до проверки пароля, чтобы
-# пережить ошибку; статус аккаунта проверяется только после верного пароля
+# Счётчик попыток коммитится до проверки пароля, чтобы пережить ошибку.
+# Заблокированный тоже входит: кабинет покажет ему причину блокировки
+# и контакты, а разделы будут закрыты
 async def log_in(
     session: AsyncSession,
     raw_email: str,
@@ -56,7 +57,6 @@ async def log_in(
     )
     if not is_password_correct:
         raise InvalidCredentials()
-    ensure_user_can_sign_in(user)
 
     # Хеш со старыми параметрами пересчитан — сохраняем новый
     if updated_password_hash is not None:

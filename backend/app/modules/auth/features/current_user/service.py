@@ -3,8 +3,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.domain.errors import AccountBlocked
-from app.modules.auth.domain.user import User, ensure_user_can_sign_in
+from app.modules.auth.domain.user import User
 from app.modules.auth.domain.user_session import extend_session_if_due, find_active_session
 
 
@@ -15,9 +14,10 @@ class SignedInUser:
     session_extended: bool
 
 
-# Кто вошёл по ключу из cookie. None — сессии нет, она истекла или отозвана,
-# либо пользователь заблокирован. Раз в сутки продлевает сессию до 30 дней
-# и тогда сама закрывает транзакцию
+# Кто вошёл по ключу из cookie. None — сессии нет, она истекла или отозвана.
+# Заблокированный тоже считается вошедшим: он видит причину блокировки,
+# а разделы ему закрывает зависимость ActiveUserDep. Раз в сутки продлевает
+# сессию до 30 дней и тогда сама закрывает транзакцию
 async def find_signed_in_user(
     session: AsyncSession, token: str, now: datetime
 ) -> SignedInUser | None:
@@ -26,11 +26,6 @@ async def find_signed_in_user(
         return None
 
     user_session, user = found
-    try:
-        ensure_user_can_sign_in(user)
-    except AccountBlocked:
-        return None
-
     session_extended = extend_session_if_due(user_session, now)
     if session_extended:
         await session.commit()

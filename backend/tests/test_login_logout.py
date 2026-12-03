@@ -62,7 +62,9 @@ def test_wrong_password_and_unknown_email_get_the_same_answer(client: TestClient
     assert 'value="ivan@example.com"' in wrong_password.text
 
 
-def test_blocked_user_is_told_only_after_correct_password(client: TestClient) -> None:
+# Заблокированный входит по верному паролю и попадает на страницу с причиной
+# блокировки; с неверным паролем ответ тот же, что у всех
+def test_blocked_user_signs_in_and_is_sent_to_block_notice(client: TestClient) -> None:
     _register_and_sign_out(client)
     query("UPDATE users SET status = 'blocked'")
 
@@ -70,18 +72,22 @@ def test_blocked_user_is_told_only_after_correct_password(client: TestClient) ->
     correct_password = log_in(client)
 
     assert wrong_password.status_code == 400
-    assert correct_password.status_code == 403
-    assert "Аккаунт заблокирован" in correct_password.text
+    assert correct_password.status_code == 303
+    response = client.get("/account", follow_redirects=False)
+    assert response.headers["location"] == "/account/blocked"
 
 
-def test_blocked_user_loses_access_at_once(client: TestClient) -> None:
+# Блокировка действует сразу: уже вошедший на следующем запросе видит
+# страницу блокировки, а не кабинет. Вход при этом сохраняется
+def test_blocked_user_loses_sections_at_once(client: TestClient) -> None:
     register(client)
     query("UPDATE users SET status = 'blocked'")
 
     response = client.get("/account", follow_redirects=False)
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/login"
+    assert response.headers["location"] == "/account/blocked"
+    assert client.get("/account/blocked").status_code == 200
 
 
 def test_login_attempts_are_limited_per_email(client: TestClient) -> None:

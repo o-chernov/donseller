@@ -2,6 +2,7 @@ import asyncio
 import os
 from collections.abc import Iterator
 from html.parser import HTMLParser
+from typing import Any, NamedTuple
 
 import asyncpg
 import pytest
@@ -22,7 +23,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from app.core.database import worker_session  # noqa: E402
+from app.core.outbox import relay_outbox_events  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.auth.features.change_password.service import (  # noqa: E402
+    CODE_RESENDS_PER_USER,
+    CURRENT_PASSWORD_CHECKS_PER_USER,
+)
 from app.modules.auth.features.confirm_email.router import (  # noqa: E402
     CONFIRMATION_RESENDS_PER_USER,
 )
@@ -36,21 +42,39 @@ from app.modules.auth.features.password_reset.service import (  # noqa: E402
 from app.modules.auth.features.register.router import (  # noqa: E402
     REGISTRATION_ATTEMPTS_PER_IP,
 )
+from app.modules.auth.subscribers import (  # noqa: E402
+    send_email_confirmation,
+    send_password_change_code,
+    send_password_changed_notice,
+    send_password_reset_link,
+)
+from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
 APPLICATION_TABLES = (
     "outbox_events",
+    "password_change_requests",
     "password_reset_tokens",
     "personal_data_consents",
+    "user_blocks",
     "user_sessions",
     "login_attempts",
     "users",
 )
 RATE_LIMITERS = (
+    CODE_RESENDS_PER_USER,
     CONFIRMATION_RESENDS_PER_USER,
+    CURRENT_PASSWORD_CHECKS_PER_USER,
     LOGIN_ATTEMPTS_PER_IP,
     PASSWORD_RESET_REQUESTS_PER_IP,
     PASSWORD_RESET_EMAILS_PER_ADDRESS,
     REGISTRATION_ATTEMPTS_PER_IP,
+)
+# Подписчики, которые отправляют письма: в тестах отправка подменяется
+LETTER_SUBSCRIBER_MODULES = (
+    send_email_confirmation,
+    send_password_change_code,
+    send_password_changed_notice,
+    send_password_reset_link,
 )
 
 # Пароль, которого нет в списке популярных
@@ -189,3 +213,58 @@ def query(statement: str, **parameters: object) -> list:
 
 def set_cookie_headers(response) -> list[str]:
     return response.headers.get_list("set-cookie")
+
+
+# Роль admin при регистрации не выбрать: её назначают запросом в базе
+def make_admin(email: str = "ivan@example.com") -> None:
+    query("UPDATE users SET role = 'admin' WHERE email = :email", email=email)
+
+
+# Войти с нужной ролью: продавец и покупатель регистрируются сами,
+# админ — это продавец, которому роль поменяли в базе
+def sign_in_as(client: TestClient, role: str, email: str = "ivan@example.com") -> None:
+    register(client, email=email, role="seller" if role == "admin" else role)
+    if role == "admin":
+        make_admin(email)
+
+
+# Письмо, которое подписчик отправил бы через SMTP
+class Letter(NamedTuple):
+    recipient: str
+    subject: str
+    text: str
+    html: str
+
+
+# Письма вместо SMTP: подписчики складывают их в список
+@pytest.fixture
+def sent_letters(monkeypatch: pytest.MonkeyPatch) -> list[Letter]:
+    letters: list[Letter] = []
+
+    def record(recipient: str, subject: str, text: str, html: str) -> None:
+        letters.append(Letter(recipient, subject, text, html))
+
+    for module in LETTER_SUBSCRIBER_MODULES:
+        monkeypatch.setattr(module, "send_email", record)
+    return letters
+
+
+# Доставить события из outbox подписчикам прямо в тесте, без RabbitMQ.
+# Ретранслятор только записывает вызовы, а задачи выполняются после него:
+# внутри задачи свой asyncio.run, вложить его в ретранслятор нельзя
+def deliver_outbox_events() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class CallRecorder:
+        def __init__(self, event_name: str) -> None:
+            self.event_name = event_name
+
+        def apply_async(self, *, kwargs: dict[str, Any]) -> None:
+            calls.append((self.event_name, kwargs))
+
+    asyncio.run(
+        relay_outbox_events({name: [CallRecorder(name)] for name in EVENT_SUBSCRIBERS})
+    )
+    for event_name, kwargs in calls:
+        for task in EVENT_SUBSCRIBERS[event_name]:
+            task(**kwargs)

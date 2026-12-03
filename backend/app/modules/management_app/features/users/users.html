@@ -1,0 +1,118 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import error_text, role_name %}
+{% from "management_app/templates/block_reasons.html" import block_reason_name %}
+{% set page_title = "Пользователи" %}
+{% set wide_content = true %}
+
+{# Раздел админа «Пользователи»: последние регистрации, сначала новые.
+   «Показать ещё» удлиняет список на 50 строк и прокручивает к первой новой.
+   Окна подтверждения — HTML-атрибут popover, без JavaScript. Все проверки —
+   на сервере; кнопок у админов нет #}
+
+{% block notices %}
+  {{ super() }}
+  {% if notice == "user_blocked" %}
+    <p class="notice notice--success" role="status">Пользователь заблокирован. Разделы кабинета ему закрыты.</p>
+  {% elif notice == "user_unblocked" %}
+    <p class="notice notice--success" role="status">Блокировка снята.</p>
+  {% endif %}
+  {% for error in form_errors + (field_errors.values() | list) %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  <p class="account__lead">Сначала новые. Показано: {{ users_list.rows | length }}.</p>
+
+  <div class="panel panel--table">
+    <table class="users-table">
+      <thead>
+        <tr>
+          <th scope="col">Email</th>
+          <th scope="col">Роль</th>
+          <th scope="col">Статус</th>
+          <th scope="col">Email подтверждён</th>
+          <th scope="col">Регистрация</th>
+          <th scope="col">Последний вход</th>
+          <th scope="col"><span class="visually-hidden">Действие</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in users_list.rows %}
+          {% set row_number = loop.index %}
+          {# После @ — место для переноса: длинный адрес делится на имя и домен #}
+          {% set email_name, _, email_domain = row.user.email.partition("@") %}
+          <tr id="user-{{ row_number }}">
+            <td class="users-table__email" data-label="Email">{{ email_name }}@<wbr />{{ email_domain }}</td>
+            <td data-label="Роль">{{ role_name(row.user.role) }}</td>
+            <td data-label="Статус">
+              <span class="users-table__status">
+                {% if row.is_blocked %}
+                  <span class="status-badge status-badge--blocked">Заблокирован</span>
+                  {% if row.block %}
+                    <span class="users-table__note">{{ block_reason_name(row.block.reason) }} · {{ row.block.created_at | display_datetime }}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="status-badge status-badge--active">Активен</span>
+                {% endif %}
+              </span>
+            </td>
+            <td data-label="Email подтверждён">{{ "да" if row.user.is_email_verified else "нет" }}</td>
+            <td data-label="Регистрация">{{ row.user.created_at | display_datetime }}</td>
+            <td data-label="Последний вход">{{ row.last_sign_in_at | display_datetime if row.last_sign_in_at else "—" }}</td>
+            <td class="users-table__action">
+              {% if row.is_blocked %}
+                <button class="button button--secondary button--small" type="button" popovertarget="unblock-{{ row_number }}">Разблокировать</button>
+                <div class="dialog" id="unblock-{{ row_number }}" popover role="dialog" aria-labelledby="unblock-title-{{ row_number }}">
+                  <form class="dialog__form" method="post" action="/account/users/{{ row.user.id }}/unblock">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                    <input type="hidden" name="shown" value="{{ shown }}" />
+                    <h2 class="dialog__title" id="unblock-title-{{ row_number }}">Разблокировать {{ row.user.email }}?</h2>
+                    <p class="dialog__text">Пользователю снова откроются разделы кабинета.</p>
+                    <div class="dialog__actions">
+                      <button class="button button--primary" type="submit">Разблокировать</button>
+                      <button class="button button--secondary" type="button" popovertarget="unblock-{{ row_number }}" popovertargetaction="hide">Отмена</button>
+                    </div>
+                  </form>
+                </div>
+              {% elif row.can_be_blocked %}
+                <button class="button button--danger-outline button--small" type="button" popovertarget="block-{{ row_number }}">Заблокировать</button>
+                <div class="dialog" id="block-{{ row_number }}" popover role="dialog" aria-labelledby="block-title-{{ row_number }}">
+                  <form class="dialog__form" method="post" action="/account/users/{{ row.user.id }}/block">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                    <input type="hidden" name="shown" value="{{ shown }}" />
+                    <h2 class="dialog__title" id="block-title-{{ row_number }}">Заблокировать {{ row.user.email }}?</h2>
+                    <div class="form-field">
+                      <label class="form-field__label" for="reason-{{ row_number }}">Причина</label>
+                      <select class="form-field__input" id="reason-{{ row_number }}" name="reason" required>
+                        <option value="" selected disabled>Выберите причину</option>
+                        {% for reason in block_reasons %}
+                          <option value="{{ reason }}">{{ block_reason_name(reason) }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-field__label" for="comment-{{ row_number }}">Комментарий <span class="form-field__optional">(необязательно)</span></label>
+                      <textarea class="form-field__input form-field__textarea" id="comment-{{ row_number }}" name="comment" maxlength="{{ comment_max_length }}" rows="3" aria-describedby="comment-hint-{{ row_number }}"></textarea>
+                      <p class="form-field__hint" id="comment-hint-{{ row_number }}">Пользователь увидит причину и комментарий. Для «Другого нарушения» комментарий обязателен.</p>
+                    </div>
+                    <div class="dialog__actions">
+                      <button class="button button--danger" type="submit">Заблокировать</button>
+                      <button class="button button--secondary" type="button" popovertarget="block-{{ row_number }}" popovertargetaction="hide">Отмена</button>
+                    </div>
+                  </form>
+                </div>
+              {% else %}
+                <span class="users-table__none">—</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if users_list.has_more %}
+    <a class="button button--secondary users-more" href="/account/users?shown={{ shown + portion_size }}#user-{{ shown + 1 }}">Показать ещё {{ portion_size }}</a>
+  {% endif %}
+{% endblock %}

@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import create_async_engine
 # новый импорт здесь
 import app.core.outbox
 import app.modules.auth.domain.login_attempt
+import app.modules.auth.domain.password_change_request
 import app.modules.auth.domain.password_reset_token
 import app.modules.auth.domain.personal_data_consent
 import app.modules.auth.domain.user
 import app.modules.auth.domain.user_session
+import app.modules.management_app.domain.user_block
 from app.core.database import Base
 from app.core.settings import settings
 

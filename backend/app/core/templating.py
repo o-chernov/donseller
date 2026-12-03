@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,25 @@ def _csrf_context(request: Request) -> dict[str, str]:
 
 
 templates = Jinja2Templates(directory=TEMPLATES_ROOT_DIR, context_processors=[_csrf_context])
+
+# Время для людей — по Москве: в Донецке и городах ДНР то же время.
+# Летнего времени в Москве нет с 2014 года, поэтому смещение постоянное.
+# В базе и в коде время — UTC, пояс нужен только для показа
+DISPLAY_TIMEZONE = timezone(timedelta(hours=3))
+
+
+# Дата и время для страниц: «02.12.2026 18:40»
+def display_datetime(value: datetime) -> str:
+    return value.astimezone(DISPLAY_TIMEZONE).strftime("%d.%m.%Y %H:%M")
+
+
+# Только дата: «02.12.2026»
+def display_date(value: datetime) -> str:
+    return value.astimezone(DISPLAY_TIMEZONE).strftime("%d.%m.%Y")
+
+
+templates.env.filters["display_datetime"] = display_datetime
+templates.env.filters["display_date"] = display_date
 
 
 # Ошибки формы для шаблона: по полям и общие для всей формы
@@ -57,4 +77,9 @@ def render_form_page(
 
 # Текст письма из шаблона .txt (без экранирования: это не HTML)
 def render_text(template_name: str, **context: Any) -> str:
+    return templates.env.get_template(template_name).render(**context)
+
+
+# HTML-письмо из шаблона .html: данные в нём экранируются автоматически
+def render_html(template_name: str, **context: Any) -> str:
     return templates.env.get_template(template_name).render(**context)

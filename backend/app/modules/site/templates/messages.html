@@ -31,12 +31,26 @@
     Без согласия на обработку персональных данных зарегистрироваться нельзя
   {%- elif error.code == "AUTH_INVALID_CREDENTIALS" -%}
     Неверный email или пароль
-  {%- elif error.code == "AUTH_ACCOUNT_BLOCKED" -%}
-    Аккаунт заблокирован
   {%- elif error.code == "AUTH_TOO_MANY_ATTEMPTS" -%}
     Слишком много попыток. Попробуйте через {{ (error.params.retry_after_seconds + 59) // 60 }} мин.
   {%- elif error.code == "AUTH_PASSWORD_RESET_LINK_INVALID" -%}
     Ссылка устарела или уже использована. Запросите новую
+  {%- elif error.code == "AUTH_CURRENT_PASSWORD_INVALID" -%}
+    Неверный текущий пароль
+  {%- elif error.code == "AUTH_PASSWORD_CHANGE_CODE_INVALID" -%}
+    Неверный код. Осталось попыток: {{ error.params.attempts_left }}
+  {%- elif error.code == "AUTH_PASSWORD_CHANGE_EXPIRED" -%}
+    Код больше не действует. Отправьте код ещё раз или начните смену пароля заново
+  {%- elif error.code == "MANAGEMENT_USER_NOT_FOUND" -%}
+    Пользователь не найден
+  {%- elif error.code == "MANAGEMENT_USER_CANNOT_BE_BLOCKED" -%}
+    Администратора заблокировать нельзя
+  {%- elif error.code == "MANAGEMENT_BLOCK_REASON_REQUIRED" -%}
+    Выберите причину блокировки
+  {%- elif error.code == "MANAGEMENT_BLOCK_COMMENT_REQUIRED" -%}
+    Для «Другого нарушения» напишите комментарий: пользователь должен понять, за что его заблокировали
+  {%- elif error.code == "MANAGEMENT_BLOCK_COMMENT_TOO_LONG" -%}
+    Комментарий длиннее {{ error.params.max_length }} символов
   {%- elif error.code == "CSRF_TOKEN_INVALID" -%}
     Страница устарела. Отправьте форму ещё раз
   {%- else -%}

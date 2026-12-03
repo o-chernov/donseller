@@ -5,12 +5,13 @@
 {% set body_class = "with-account-navigation" %}
 
 {# Каркас личного кабинета: меню разделов, кто вошёл, уведомления
-   и заголовок раздела. Разделы наследуют его и заполняют блок section.
-   Меню (menu) и текущий раздел (current_section) передаёт роутер
-   site/features/account/router.py. На телефоне меню прижато к низу
-   экрана, на широком экране оно колонкой слева #}
+   и заголовок раздела. Разделы из любого модуля наследуют его, задают
+   page_title и заполняют блок section. Меню даёт функция account_menu
+   из site/features/account/router.py — без импорта модуля site.
+   Пункт подсвечивается по текущему адресу. На телефоне меню прижато
+   к низу экрана, на широком экране оно колонкой слева #}
 
-{% block title %}{{ current_section.title }} — Donseller{% endblock %}
+{% block title %}{{ page_title }} — Donseller{% endblock %}
 
 {% block meta %}
   <meta name="robots" content="noindex" />
@@ -20,8 +21,8 @@
   <div class="account">
     <aside class="account__sidebar">
       <nav class="account-navigation" aria-label="Разделы кабинета">
-        {% for section in menu %}
-          <a class="account-navigation__link" href="{{ section.path }}"{% if section == current_section %} aria-current="page"{% endif %}>
+        {% for section in account_menu(current_user.role) %}
+          <a class="account-navigation__link" href="{{ section.path }}"{% if section.is_current(request.url.path) %} aria-current="page"{% endif %}>
             {{ icon(section.icon) }}
             <span>{{ section.title }}</span>
           </a>
@@ -38,16 +39,21 @@
       </div>
     </aside>
 
-    <div class="account__content">
-      <h1 class="account__title">{{ current_section.title }}</h1>
+    {# wide_content — раздел с широкой таблицей, без ограничения ширины текста #}
+    <div class="account__content{% if wide_content %} account__content--wide{% endif %}">
+      <h1 class="account__title">{{ page_title }}</h1>
 
-      {% if notice == "password_changed" %}
-        <p class="notice notice--success" role="status">Пароль изменён. Входы на других устройствах завершены.</p>
-      {% elif notice == "confirmation_sent" %}
-        <p class="notice notice--success" role="status">Отправляем письмо на {{ current_user.email }} — оно придёт в течение нескольких минут.</p>
-      {% elif notice == "resend_limited" %}
-        <p class="notice notice--error" role="alert">Писем было слишком много. Попробуйте через 15 минут.</p>
-      {% endif %}
+      {# Уведомления, с которыми сюда возвращают другие страницы. Текст — только
+         по известному коду; свои уведомления раздел добавляет через super() #}
+      {% block notices %}
+        {% if notice == "password_changed" %}
+          <p class="notice notice--success" role="status">Пароль изменён. Входы на других устройствах завершены.</p>
+        {% elif notice == "confirmation_sent" %}
+          <p class="notice notice--success" role="status">Отправляем письмо на {{ current_user.email }} — оно придёт в течение нескольких минут.</p>
+        {% elif notice == "resend_limited" %}
+          <p class="notice notice--error" role="alert">Писем было слишком много. Попробуйте через 15 минут.</p>
+        {% endif %}
+      {% endblock %}
 
       {# Пока email не подтверждён — напоминание и кнопка повторного письма #}
       {% if not current_user.is_email_verified %}
