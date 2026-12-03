@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 from celery import shared_task
 
 from app.core.database import worker_session
+from app.core.email_templating import render_html, render_text
 from app.core.mailer import send_email
 from app.core.settings import settings
 from app.core.task_retries import RETRY_ON_ANY_ERROR
-from app.core.templating import render_html, render_text
 from app.modules.auth.domain.password_reset_token import create_password_reset_token
 from app.modules.auth.domain.user import User
 

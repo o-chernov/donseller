@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.modules.auth.domain.user import User, UserRole, is_user_blocked
 from app.modules.auth.features.current_user.service import find_signed_in_user
 from app.modules.auth.session_cookie import (

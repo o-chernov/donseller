@@ -30,21 +30,12 @@ backend/dist/
 
 # Node и фронтенд
 node_modules/
-app_frontend/dist/
-app_frontend/dist-ssr/
 .vite/
 *.local
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-
-# Django (публичный сайт)
-public_frontend/db.sqlite3
-public_frontend/staticfiles/
-public_frontend/media/
-# Скомпилированные каталоги переводов собираются командой compilemessages
-*.mo
 
 # Виртуальное окружение
 venv/

@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import mailer
+from app.core.email_templating import render_html
 from app.core.outbox import relay_outbox_events
-from app.core.templating import render_html
 from app.modules.auth.domain.email_confirmation import read_email_confirmation_token
 from app.modules.auth.subscribers import (
     send_email_confirmation,

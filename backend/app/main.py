@@ -9,22 +9,23 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.core.cookies import PendingCookiesMiddleware
-from app.core.database import SessionDep, engine
+from app.core.database import engine
+from app.core.dependencies import SessionDep
 from app.core.settings import settings
 from app.modules.auth.dependencies import ActiveAccountRequired, LoginRequired, RoleNotAllowed
-from app.modules.auth.features.change_password.router import router as change_password_router
-from app.modules.auth.features.confirm_email.router import router as confirm_email_router
-from app.modules.auth.features.login.router import router as login_router
-from app.modules.auth.features.logout.router import router as logout_router
-from app.modules.auth.features.password_reset.router import router as password_reset_router
-from app.modules.auth.features.register.router import router as register_router
-from app.modules.management_app.features.blocked_notice.router import (
+from app.modules.auth.features.change_password.pages import router as change_password_router
+from app.modules.auth.features.confirm_email.pages import router as confirm_email_router
+from app.modules.auth.features.login.pages import router as login_router
+from app.modules.auth.features.logout.pages import router as logout_router
+from app.modules.auth.features.password_reset.pages import router as password_reset_router
+from app.modules.auth.features.register.pages import router as register_router
+from app.modules.management_app.features.blocked_notice.pages import (
     router as blocked_notice_router,
 )
-from app.modules.management_app.features.users.router import router as users_router
-from app.modules.site.features.account.router import router as account_router
-from app.modules.site.features.home.router import router as home_router
-from app.modules.site.features.privacy.router import router as privacy_router
+from app.modules.management_app.features.users.pages import router as users_router
+from app.modules.site.features.account.pages import router as account_router
+from app.modules.site.features.home.pages import router as home_router
+from app.modules.site.features.privacy.pages import router as privacy_router
 
 # Статика сайта (CSS, картинки). Путь строим от этого файла, чтобы не зависеть
 # от папки, из которой запущено приложение

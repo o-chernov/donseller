@@ -29,17 +29,17 @@ from app.modules.auth.features.change_password.service import (  # noqa: E402
     CODE_RESENDS_PER_USER,
     CURRENT_PASSWORD_CHECKS_PER_USER,
 )
-from app.modules.auth.features.confirm_email.router import (  # noqa: E402
+from app.modules.auth.features.confirm_email.pages import (  # noqa: E402
     CONFIRMATION_RESENDS_PER_USER,
 )
-from app.modules.auth.features.login.router import LOGIN_ATTEMPTS_PER_IP  # noqa: E402
-from app.modules.auth.features.password_reset.router import (  # noqa: E402
+from app.modules.auth.features.login.pages import LOGIN_ATTEMPTS_PER_IP  # noqa: E402
+from app.modules.auth.features.password_reset.pages import (  # noqa: E402
     PASSWORD_RESET_REQUESTS_PER_IP,
 )
 from app.modules.auth.features.password_reset.service import (  # noqa: E402
     PASSWORD_RESET_EMAILS_PER_ADDRESS,
 )
-from app.modules.auth.features.register.router import (  # noqa: E402
+from app.modules.auth.features.register.pages import (  # noqa: E402
     REGISTRATION_ATTEMPTS_PER_IP,
 )
 from app.modules.auth.subscribers import (  # noqa: E402

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.core.templating import templates
 from app.modules.auth.dependencies import CurrentUserDep
 from app.modules.auth.domain.user import is_user_blocked

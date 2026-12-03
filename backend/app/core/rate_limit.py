@@ -1,8 +1,6 @@
 import math
 import time
 
-from starlette.requests import Request
-
 # Сколько ключей держать, прежде чем выбросить закончившиеся окна
 _MAX_TRACKED_KEYS = 10_000
 
@@ -43,9 +41,3 @@ class InMemoryRateLimiter:
             for key, window in self._windows.items()
             if now - window[0] < self.window_seconds
         }
-
-
-# IP посетителя. За nginx его подставляет uvicorn из X-Forwarded-For, и только
-# для запросов от доверенных адресов (--forwarded-allow-ips в Dockerfile)
-def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"

@@ -2,10 +2,10 @@ from datetime import UTC, datetime
 
 from celery import shared_task
 
+from app.core.email_templating import render_html, render_text
 from app.core.mailer import send_email
 from app.core.settings import settings
 from app.core.task_retries import RETRY_ON_ANY_ERROR
-from app.core.templating import render_html, render_text
 from app.modules.auth.domain.email_confirmation import create_email_confirmation_token
 from app.modules.auth.domain.user import is_user_blocked
 from app.modules.auth.subscribers.loading import load_user

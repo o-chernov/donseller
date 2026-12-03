@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.modules.auth.domain.user import UserRole
-from app.modules.site.features.account.router import ACCOUNT_MENU_BY_ROLE
+from app.modules.site.features.account.pages import ACCOUNT_MENU_BY_ROLE
 from conftest import find_input, has_post_form, parse_page, register, sign_in_as
 
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
 from app.core.csrf import is_csrf_valid
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.modules.auth.features.logout.service import log_out
 from app.modules.auth.session_cookie import delete_session_cookie, read_session_token
 

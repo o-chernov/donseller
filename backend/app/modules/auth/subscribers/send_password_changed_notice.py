@@ -1,9 +1,9 @@
 from celery import shared_task
 
+from app.core.email_templating import render_html, render_text
 from app.core.mailer import send_email
 from app.core.settings import settings
 from app.core.task_retries import RETRY_ON_ANY_ERROR
-from app.core.templating import render_html, render_text
 from app.modules.auth.subscribers.loading import load_user
 
 EMAIL_SUBJECT = "Пароль на Donseller изменён"

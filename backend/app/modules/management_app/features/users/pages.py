@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import AdminDep

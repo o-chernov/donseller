@@ -5,7 +5,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.core.errors import AppError
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import ActiveUserDep

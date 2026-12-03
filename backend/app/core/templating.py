@@ -10,10 +10,12 @@ from starlette.responses import Response
 from app.core.csrf import csrf_token_for
 from app.core.errors import AppError
 
-# Шаблоны страниц лежат в модулях рядом со своими роутерами. Ищем их от папки
+# Шаблоны страниц сайта: их рисуют входы pages.py. Письма собирает свой
+# движок — core/email_templating.py, от страниц он не зависит.
+# Шаблоны страниц лежат в модулях рядом со своими pages.py. Ищем их от папки
 # app/modules, поэтому имя шаблона — путь от неё: "auth/features/login/login.html".
 # Автоэкранирование Jinja2Templates включает только для .html, .htm и .xml,
-# поэтому все шаблоны страниц — .html, а тексты писем — .txt
+# поэтому все шаблоны страниц — .html
 TEMPLATES_ROOT_DIR = Path(__file__).parent.parent / "modules"
 
 
@@ -73,13 +75,3 @@ def render_form_page(
         status_code=errors[0].status_code if errors else 200,
         headers=headers,
     )
-
-
-# Текст письма из шаблона .txt (без экранирования: это не HTML)
-def render_text(template_name: str, **context: Any) -> str:
-    return templates.env.get_template(template_name).render(**context)
-
-
-# HTML-письмо из шаблона .html: данные в нём экранируются автоматически
-def render_html(template_name: str, **context: Any) -> str:
-    return templates.env.get_template(template_name).render(**context)

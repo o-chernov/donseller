@@ -4,7 +4,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.core.csrf import is_csrf_valid
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.core.errors import AppError
 from app.core.rate_limit import InMemoryRateLimiter
 from app.core.templating import templates

@@ -2,9 +2,7 @@ import enum
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import Depends
 from sqlalchemy import DateTime, Enum, MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
@@ -49,12 +47,12 @@ engine = create_async_engine(
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
 
+# Сессия базы на один запрос. Зависимость FastAPI из неё (SessionDep) —
+# в core/dependencies.py: от этого файла зависят все таблицы домена
+# и воркер, а им FastAPI не нужен
 async def get_db() -> AsyncGenerator[AsyncSession]:
     async with session_factory() as session:
         yield session
-
-
-SessionDep = Annotated[AsyncSession, Depends(get_db)]
 
 
 # Сессия базы для фоновых задач воркера. Celery синхронный: задача запускает

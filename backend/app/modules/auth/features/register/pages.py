@@ -4,10 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from app.core.client_ip import client_ip
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
-from app.core.database import SessionDep
+from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
-from app.core.rate_limit import InMemoryRateLimiter, client_ip
+from app.core.rate_limit import InMemoryRateLimiter
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import CurrentUserOrNoneDep
 from app.modules.auth.domain.errors import TooManyAttempts
