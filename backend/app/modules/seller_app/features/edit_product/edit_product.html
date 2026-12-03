@@ -1,12 +1,17 @@
 {% extends "site/templates/account_layout.html" %}
 {% from "seller_app/templates/product_form.html" import product_form %}
+{% from "seller_app/templates/rejection_notice.html" import rejection_block %}
 {% set page_title = "Изменить товар" %}
 
 {# Правка товара. Текст снова проверит модератор, цена и наличие
-   меняются сразу #}
+   меняются сразу. Отклонённый товар — с причиной отказа и контактами
+   над формой #}
 {% block section %}
   {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
   <p class="account__lead">Точка «{{ edit_form.trade_point_name }}»</p>
+  {% if edit_form.moderation_status == "rejected" %}
+    {{ rejection_block(edit_form.rejection, "Товар не прошёл проверку", "Исправьте товар ниже и сохраните — он снова уйдёт на проверку.") }}
+  {% endif %}
   <div class="panel">
     {{ product_form(
       point_path ~ "/products/" ~ edit_form.product_id ~ "/edit", edit_form.values, edit_form.categories, choices, csrf_token, form_errors, field_errors,

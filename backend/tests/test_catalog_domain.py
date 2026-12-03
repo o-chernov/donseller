@@ -11,13 +11,24 @@ from app.core.templating import display_price
 from app.core.text_input import clean_multiline, clean_single_line, search_key
 from app.modules.catalog.domain.errors import (
     AddressRequired,
+    ModerationItemChanged,
     OpeningHoursEmpty,
     OpeningHoursInvalid,
     PaymentMethodInvalid,
     PriceInvalid,
+    RejectionCommentRequired,
+    RejectionCommentTooLong,
+    RejectionReasonRequired,
     TradePointNameInvalid,
 )
-from app.modules.catalog.domain.moderation import ModerationStatus
+from app.modules.catalog.domain.moderation import (
+    ModeratedItemKind,
+    ModerationStatus,
+    ModerationVerdict,
+    RejectionReason,
+    parse_rejection,
+    should_apply_verdict,
+)
 from app.modules.catalog.domain.opening_hours import (
     WEEKDAYS,
     DayInput,
@@ -268,6 +279,53 @@ def test_saving_rejected_trade_point_resubmits_it() -> None:
 
     assert sent
     assert trade_point.moderation_status == ModerationStatus.PENDING
+
+
+# Решение проверки: применяется только к той версии, которую видел
+# проверяющий, и только пока запись «на проверке»
+
+
+def test_verdict_applies_to_checked_version_only() -> None:
+    trade_point = _approved_trade_point()
+    trade_point.moderation_status = ModerationStatus.PENDING
+
+    assert should_apply_verdict(trade_point, ModerationVerdict.APPROVED, NOW)
+    with pytest.raises(ModerationItemChanged):
+        should_apply_verdict(trade_point, ModerationVerdict.APPROVED, NOW - timedelta(seconds=1))
+
+
+def test_repeated_verdict_changes_nothing_and_other_verdict_is_refused() -> None:
+    trade_point = _approved_trade_point()
+
+    assert not should_apply_verdict(trade_point, ModerationVerdict.APPROVED, NOW)
+    with pytest.raises(ModerationItemChanged):
+        should_apply_verdict(trade_point, ModerationVerdict.REJECTED, NOW)
+
+
+def test_rejection_reasons_depend_on_kind() -> None:
+    rejection = parse_rejection(ModeratedItemKind.TRADE_POINT, "not_in_profile", "")
+
+    assert rejection.reason == RejectionReason.NOT_IN_PROFILE
+    assert rejection.comment is None
+    with pytest.raises(ValidationFailed) as failure:
+        parse_rejection(ModeratedItemKind.PRODUCT, "not_in_profile", "")
+    assert [type(error) for error in failure.value.errors] == [RejectionReasonRequired]
+
+
+def test_rejection_comment_rules() -> None:
+    with pytest.raises(ValidationFailed) as no_comment:
+        parse_rejection(ModeratedItemKind.PRODUCT, "other", "   ")
+    with pytest.raises(ValidationFailed) as too_long:
+        parse_rejection(ModeratedItemKind.PRODUCT, "spam", "я" * 501)
+
+    assert [type(error) for error in no_comment.value.errors] == [RejectionCommentRequired]
+    assert [type(error) for error in too_long.value.errors] == [
+        RejectionReasonRequired,
+        RejectionCommentTooLong,
+    ]
+    assert parse_rejection(ModeratedItemKind.PRODUCT, "other", " Дубль\x00товара ").comment == (
+        "Дубль товара"
+    )
 
 
 def _product_fields(**overrides: object) -> ProductFields:

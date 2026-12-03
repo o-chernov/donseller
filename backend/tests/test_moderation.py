@@ -1,0 +1,708 @@
+import re
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.settings import settings
+from conftest import (
+    Letter,
+    add_product,
+    category_id,
+    confirm_email,
+    create_trade_point,
+    csrf_token_from,
+    deliver_outbox_events,
+    has_post_form,
+    log_in,
+    log_out,
+    make_admin,
+    parse_page,
+    product_form,
+    product_id_from,
+    query,
+    register,
+    seller_with_approved_trade_point,
+    set_trade_point_status,
+    trade_point_form,
+    trade_point_id_from,
+)
+
+# Раздел админа «Проверка»: очередь точек и товаров, одобрение и отказ одним
+# правилом catalog, журнал решений, причина отказа с контактами у продавца
+# и письма продавцу
+
+SELLER_EMAIL = "ivan@example.com"
+ADMIN_EMAIL = "boss@example.com"
+TRADE_POINT_QUEUE = "/account/moderation"
+PRODUCT_QUEUE = "/account/moderation/products"
+CONTACTS = ("mailto:chernovoleg721@yandex.ru", "https://t.me/chernov_developer")
+
+
+# Войти админом: первый раз — регистрация и роль в базе, потом — вход
+def _admin_signs_in(client: TestClient) -> None:
+    log_out(client)
+    if query("SELECT id FROM users WHERE email = :email", email=ADMIN_EMAIL):
+        log_in(client, email=ADMIN_EMAIL)
+    else:
+        register(client, email=ADMIN_EMAIL)
+        make_admin(ADMIN_EMAIL)
+
+
+def _seller_signs_in(client: TestClient, email: str = SELLER_EMAIL) -> None:
+    log_out(client)
+    log_in(client, email=email)
+
+
+# Продавец с подтверждённым email и точкой на проверке. Возвращает id точки
+def _seller_with_pending_trade_point(
+    client: TestClient, email: str = SELLER_EMAIL, **overrides: object
+) -> str:
+    register(client, email=email)
+    confirm_email(email)
+    return trade_point_id_from(create_trade_point(client, **overrides))
+
+
+# Продавец с одобренной точкой и товаром на проверке: (id точки, id товара)
+def _seller_with_pending_product(client: TestClient, **overrides: object) -> tuple[str, str]:
+    trade_point_id = seller_with_approved_trade_point(client)
+    return trade_point_id, product_id_from(add_product(client, trade_point_id, **overrides))
+
+
+# Версия записи — время отправки на проверку, как его кладёт в форму страница
+def _requested_at(table: str, item_id: str) -> str:
+    rows = query(
+        f"SELECT moderation_requested_at FROM {table} WHERE id = :id", id=uuid.UUID(item_id)
+    )
+    return rows[0]["moderation_requested_at"].isoformat()
+
+
+def _status(table: str, item_id: str) -> str:
+    rows = query(f"SELECT moderation_status FROM {table} WHERE id = :id", id=uuid.UUID(item_id))
+    return rows[0]["moderation_status"]
+
+
+def _decide(client: TestClient, path: str, requested_at: str, **fields: str):
+    data = {
+        "requested_at": requested_at,
+        "shown": "50",
+        "row": "1",
+        "csrf_token": csrf_token_from(client, TRADE_POINT_QUEUE),
+        **fields,
+    }
+    return client.post(path, data=data, follow_redirects=False)
+
+
+def _approve_trade_point(client: TestClient, trade_point_id: str, requested_at: str | None = None):
+    if requested_at is None:
+        requested_at = _requested_at("trade_points", trade_point_id)
+    return _decide(
+        client, f"/account/moderation/trade-points/{trade_point_id}/approve", requested_at
+    )
+
+
+def _reject_trade_point(
+    client: TestClient,
+    trade_point_id: str,
+    reason: str = "unclear_text",
+    comment: str = "",
+    requested_at: str | None = None,
+):
+    if requested_at is None:
+        requested_at = _requested_at("trade_points", trade_point_id)
+    return _decide(
+        client,
+        f"/account/moderation/trade-points/{trade_point_id}/reject",
+        requested_at,
+        reason=reason,
+        comment=comment,
+    )
+
+
+def _approve_product(client: TestClient, product_id: str, requested_at: str | None = None):
+    if requested_at is None:
+        requested_at = _requested_at("products", product_id)
+    return _decide(client, f"/account/moderation/products/{product_id}/approve", requested_at)
+
+
+def _reject_product(
+    client: TestClient, product_id: str, reason: str = "unclear_text", comment: str = ""
+):
+    return _decide(
+        client,
+        f"/account/moderation/products/{product_id}/reject",
+        _requested_at("products", product_id),
+        reason=reason,
+        comment=comment,
+    )
+
+
+def _catalog_events() -> list[dict]:
+    return query(
+        "SELECT name, payload FROM outbox_events WHERE name LIKE 'catalog.%' ORDER BY created_at"
+    )
+
+
+def _letters_with_subject(letters: list[Letter], subject: str) -> list[Letter]:
+    return [letter for letter in letters if letter.subject == subject]
+
+
+# Доступ
+
+
+@pytest.mark.parametrize("role", ["seller", "buyer"])
+def test_only_admin_opens_moderation(client: TestClient, role: str) -> None:
+    register(client, role=role)
+
+    for path in (TRADE_POINT_QUEUE, PRODUCT_QUEUE):
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/account"
+
+
+def test_seller_cannot_approve_own_trade_point(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+
+    response = client.post(
+        f"/account/moderation/trade-points/{trade_point_id}/approve",
+        data={
+            "requested_at": _requested_at("trade_points", trade_point_id),
+            "csrf_token": csrf_token_from(client, "/account/settings"),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"] == "/account"
+    assert _status("trade_points", trade_point_id) == "pending"
+    assert query("SELECT id FROM moderation_decisions") == []
+
+
+def test_decisions_require_csrf_token(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    response = client.post(
+        f"/account/moderation/trade-points/{trade_point_id}/approve",
+        data={"requested_at": _requested_at("trade_points", trade_point_id), "shown": "50"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    assert "Страница устарела" in response.text
+    assert _status("trade_points", trade_point_id) == "pending"
+
+
+# Очередь
+
+
+def test_admin_sees_trade_point_text_and_seller(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(
+        client, description="Ванны и смесители\nДоставка по городу"
+    )
+    _admin_signs_in(client)
+
+    response = client.get(TRADE_POINT_QUEUE)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "Сантехника у Сергея" in response.text
+    assert "Магазин · Донецк · ivan@example.com" in response.text
+    assert "ул. Артёма, 1" in response.text
+    assert "Ванны и смесители\nДоставка по городу" in response.text
+    assert f'value="{_requested_at("trade_points", trade_point_id)}"' in response.text
+    assert 'Точки <span class="moderation-tabs__count">1</span>' in response.text
+
+
+def test_admin_sees_product_with_its_trade_point(client: TestClient) -> None:
+    _seller_with_pending_product(client, description="Сиденье с микролифтом")
+    _admin_signs_in(client)
+
+    page = client.get(PRODUCT_QUEUE).text
+
+    assert "Унитаз-компакт Cersanit Parva" in page
+    # Разряды и знак рубля отделены неразрывным пробелом
+    assert "Сантехника · 12 500 ₽" in page
+    assert "Точка «Сантехника у Сергея» · Магазин · Донецк · ivan@example.com" in page
+    assert "Сиденье с микролифтом" in page
+    assert 'Товары <span class="moderation-tabs__count">1</span>' in page
+
+
+def test_queue_shows_longest_waiting_first(client: TestClient) -> None:
+    first_id = _seller_with_pending_trade_point(client, name="Отправлена первой")
+    log_out(client)
+    second_id = _seller_with_pending_trade_point(
+        client, email="petr@example.com", name="Ждёт дольше всех"
+    )
+    # Порядок — по времени отправки на проверку, а не по созданию
+    query(
+        "UPDATE trade_points SET moderation_requested_at ="
+        " (SELECT moderation_requested_at FROM trade_points WHERE id = :first_id)"
+        " - interval '1 hour' WHERE id = :second_id",
+        first_id=uuid.UUID(first_id),
+        second_id=uuid.UUID(second_id),
+    )
+    _admin_signs_in(client)
+
+    page = client.get(TRADE_POINT_QUEUE).text
+
+    assert page.index("Ждёт дольше всех") < page.index("Отправлена первой")
+
+
+def test_queue_skips_what_nobody_can_see_yet(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    add_product(client, trade_point_id, name="Унитаз на витрине")
+    hidden_id = product_id_from(add_product(client, trade_point_id, name="Скрытый унитаз"))
+    query("UPDATE products SET is_hidden = true WHERE id = :id", id=uuid.UUID(hidden_id))
+    log_out(client)
+    other_point_id = seller_with_approved_trade_point(client, email="petr@example.com")
+    add_product(client, other_point_id, name="Раковина точки на проверке")
+    set_trade_point_status(other_point_id, "pending")
+    log_out(client)
+    _seller_with_pending_trade_point(client, email="blocked@example.com", name="Точка заблокированного")
+    query("UPDATE users SET status = 'blocked' WHERE email = 'blocked@example.com'")
+    _admin_signs_in(client)
+
+    trade_points_page = client.get(TRADE_POINT_QUEUE).text
+    products_page = client.get(PRODUCT_QUEUE).text
+
+    assert "Унитаз на витрине" in products_page
+    assert "Скрытый унитаз" not in products_page
+    assert "Раковина точки на проверке" not in products_page
+    assert "Точка заблокированного" not in trade_points_page
+    # На проверке — только точка Петра: сначала решают её, потом её товары
+    assert 'Точки <span class="moderation-tabs__count">1</span>' in trade_points_page
+    assert 'Товары <span class="moderation-tabs__count">1</span>' in products_page
+
+
+def test_empty_queue_says_everything_is_checked(client: TestClient) -> None:
+    _admin_signs_in(client)
+
+    page = client.get(TRADE_POINT_QUEUE).text
+
+    assert "Всё проверено" in page
+    assert "Точек на проверке нет." in page
+
+
+def test_long_queue_grows_by_fifty(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    query(
+        "INSERT INTO products (id, trade_point_id, category_id, name, search_key, price,"
+        " price_unit, availability, is_hidden, moderation_status, moderation_requested_at)"
+        " SELECT gen_random_uuid(), :trade_point_id, :category_id, 'Товар ' || n, 'товар ' || n,"
+        " 100, 'piece', 'in_stock', false, 'pending', now() + n * interval '1 second'"
+        " FROM generate_series(1, 51) AS n",
+        trade_point_id=uuid.UUID(trade_point_id),
+        category_id=uuid.UUID(category_id()),
+    )
+    _admin_signs_in(client)
+
+    first_portion = client.get(PRODUCT_QUEUE).text
+    second_portion = client.get(f"{PRODUCT_QUEUE}?shown=100").text
+
+    assert "Показано: 50." in first_portion
+    assert 'href="/account/moderation/products?shown=100#item-51"' in first_portion
+    assert "Показано: 51." in second_portion
+    assert "Показать ещё" not in second_portion
+
+
+# Решения
+
+
+def test_approve_button_only_opens_confirmation(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    response = client.get(TRADE_POINT_QUEUE)
+    page = parse_page(response.text)
+
+    # Видимая «Одобрить» и «Отмена» только открывают и закрывают окно
+    approve_window_buttons = [
+        button for button in page.buttons if button.get("popovertarget") == "approve-1"
+    ]
+    assert len(approve_window_buttons) == 2
+    assert all(button.get("type") == "button" for button in approve_window_buttons)
+    # Форму одобрения отправляет только кнопка внутри окна
+    approve_path = f"/account/moderation/trade-points/{trade_point_id}/approve"
+    assert has_post_form(page, approve_path)
+    assert re.search(
+        rf'id="approve-1" popover[^>]*>\s*<form[^>]*action="{approve_path}"', response.text
+    )
+
+
+def test_admin_approves_trade_point(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    requested_at = _requested_at("trade_points", trade_point_id)
+    _admin_signs_in(client)
+
+    response = _approve_trade_point(client, trade_point_id)
+
+    assert response.status_code == 303
+    assert (
+        response.headers["location"]
+        == "/account/moderation?shown=50&notice=trade_point_approved#item-1"
+    )
+    assert _status("trade_points", trade_point_id) == "approved"
+    journal = query(
+        "SELECT id, item_kind, item_id, seller_id, verdict, reason, comment, moderator_kind,"
+        " admin_id, moderation_requested_at, checked_content FROM moderation_decisions"
+    )
+    assert len(journal) == 1
+    decision = journal[0]
+    seller_id = query("SELECT id FROM users WHERE email = :email", email=SELLER_EMAIL)[0]["id"]
+    admin_id = query("SELECT id FROM users WHERE email = :email", email=ADMIN_EMAIL)[0]["id"]
+    assert decision["item_kind"] == "trade_point"
+    assert decision["item_id"] == uuid.UUID(trade_point_id)
+    assert decision["seller_id"] == seller_id
+    assert decision["verdict"] == "approved"
+    assert decision["reason"] is None and decision["comment"] is None
+    assert decision["moderator_kind"] == "admin"
+    assert decision["admin_id"] == admin_id
+    assert decision["moderation_requested_at"].isoformat() == requested_at
+    assert decision["checked_content"] == {
+        "name": "Сантехника у Сергея",
+        "address": "ул. Артёма, 1",
+        "location_details": None,
+        "opening_hours_note": None,
+        "description": None,
+    }
+    assert _catalog_events() == [
+        {"name": "catalog.trade_point_approved", "payload": {"decision_id": str(decision["id"])}}
+    ]
+    assert "Точка одобрена" in client.get(response.headers["location"]).text
+    # После одобрения продавец может добавлять товары
+    _seller_signs_in(client)
+    assert add_product(client, trade_point_id).status_code == 303
+
+
+def test_seller_sees_why_trade_point_was_rejected(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    response = _reject_trade_point(
+        client, trade_point_id, reason="contacts_in_text", comment="Уберите телефон из описания"
+    )
+
+    assert (
+        response.headers["location"]
+        == "/account/moderation?shown=50&notice=trade_point_rejected#item-1"
+    )
+    assert _status("trade_points", trade_point_id) == "rejected"
+    _seller_signs_in(client)
+    for path in (f"/account/points/{trade_point_id}", f"/account/points/{trade_point_id}/edit"):
+        page = client.get(path).text
+        assert "Точка не прошла проверку" in page
+        assert "Причина: Контакты в тексте. Уберите телефон, ссылки и соцсети" in page
+        assert "Комментарий проверяющего: Уберите телефон из описания" in page
+        assert "Не согласны с решением? Напишите нам" in page
+        for contact in CONTACTS:
+            assert contact in page
+
+
+def test_resubmitted_trade_point_comes_back_with_previous_check(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _reject_trade_point(client, trade_point_id, reason="misleading_info")
+    _seller_signs_in(client)
+
+    form = trade_point_form(address="ул. Артёма, 2")
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    client.post(f"/account/points/{trade_point_id}/edit", data=form)
+
+    assert _status("trade_points", trade_point_id) == "pending"
+    assert "Недостоверные данные" not in client.get(f"/account/points/{trade_point_id}").text
+    _admin_signs_in(client)
+    queue_page = client.get(TRADE_POINT_QUEUE).text
+    assert "Прошлая проверка" in queue_page
+    assert "отклонена — Недостоверные данные." in queue_page
+    assert "Изменилось: адрес." in queue_page
+
+
+def test_admin_approves_product_without_letter(client: TestClient) -> None:
+    _, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+
+    response = _approve_product(client, product_id)
+
+    assert (
+        response.headers["location"]
+        == "/account/moderation/products?shown=50&notice=product_approved#item-1"
+    )
+    assert _status("products", product_id) == "approved"
+    assert query(
+        "SELECT verdict FROM moderation_decisions WHERE item_id = :id", id=uuid.UUID(product_id)
+    ) == [{"verdict": "approved"}]
+    # Об одобренном товаре письма нет — и события нет
+    assert _catalog_events() == []
+
+
+def test_seller_sees_rejected_product_everywhere(client: TestClient) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id, reason="prohibited_goods", comment="Оружие продавать нельзя")
+    _seller_signs_in(client)
+
+    page = client.get(f"/account/points/{trade_point_id}").text
+    edit_page = client.get(f"/account/points/{trade_point_id}/products/{product_id}/edit").text
+    filtered_page = client.get(f"/account/points/{trade_point_id}?moderation=rejected").text
+
+    # Строка товара: причина и окно «Не согласны?» с контактами
+    assert "Не прошёл проверку: Запрещённый товар — Оружие продавать нельзя" in page
+    assert f'popovertarget="appeal-{product_id}"' in page
+    # Плашка над списком со ссылкой на фильтр
+    assert "Отклонено товаров: 1" in page
+    assert f'href="/account/points/{trade_point_id}?moderation=rejected"' in page
+    assert "Показать отклонённые" not in filtered_page
+    # Страница правки
+    assert "Товар не прошёл проверку" in edit_page
+    assert "Причина: Запрещённый товар. Такие товары нельзя продавать через Donseller." in edit_page
+    for contact in CONTACTS:
+        assert contact in page
+        assert contact in edit_page
+
+
+def test_rejection_reason_must_fit_the_kind(client: TestClient) -> None:
+    _, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+
+    response = _reject_product(client, product_id, reason="not_in_profile")
+
+    assert response.status_code == 400
+    assert "Выберите причину отказа из списка" in response.text
+    assert _status("products", product_id) == "pending"
+
+
+def test_other_reason_needs_comment(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    response = _reject_trade_point(client, trade_point_id, reason="other")
+
+    assert response.status_code == 400
+    assert "Для «Другого» напишите комментарий" in response.text
+    assert _status("trade_points", trade_point_id) == "pending"
+
+
+def test_comment_is_limited_cleaned_and_escaped(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    too_long = _reject_trade_point(client, trade_point_id, reason="other", comment="я" * 501)
+    rejected = _reject_trade_point(
+        client, trade_point_id, reason="other", comment="Телефон\x00 в описании <b>"
+    )
+
+    assert too_long.status_code == 400
+    assert "Комментарий длиннее 500 символов" in too_long.text
+    assert rejected.status_code == 303
+    # NUL база не примет — он стал пробелом
+    assert query("SELECT comment FROM moderation_decisions") == [
+        {"comment": "Телефон  в описании <b>"}
+    ]
+    _seller_signs_in(client)
+    page = client.get(f"/account/points/{trade_point_id}").text
+    assert "Комментарий проверяющего: Телефон  в описании &lt;b&gt;" in page
+
+
+# Версия и повторы
+
+
+def test_decision_about_old_version_is_not_applied(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    seen_requested_at = _requested_at("trade_points", trade_point_id)
+    # Продавец поправил описание, пока админ смотрел старый текст
+    form = trade_point_form(description="Новое описание")
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    client.post(f"/account/points/{trade_point_id}/edit", data=form)
+    _admin_signs_in(client)
+
+    response = _approve_trade_point(client, trade_point_id, requested_at=seen_requested_at)
+
+    assert response.status_code == 409
+    assert "Запись изменилась или уже проверена" in response.text
+    assert "Новое описание" in response.text
+    assert _status("trade_points", trade_point_id) == "pending"
+    assert query("SELECT id FROM moderation_decisions") == []
+
+
+def test_price_change_does_not_block_decision(client: TestClient) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    seen_requested_at = _requested_at("products", product_id)
+    form = product_form(price="13 000")
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    client.post(f"/account/points/{trade_point_id}/products/{product_id}/edit", data=form)
+    _admin_signs_in(client)
+
+    response = _approve_product(client, product_id, requested_at=seen_requested_at)
+
+    assert response.status_code == 303
+    assert _status("products", product_id) == "approved"
+
+
+def test_double_click_writes_one_decision(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    requested_at = _requested_at("trade_points", trade_point_id)
+    _admin_signs_in(client)
+
+    first = _approve_trade_point(client, trade_point_id, requested_at)
+    second = _approve_trade_point(client, trade_point_id, requested_at)
+
+    assert first.status_code == second.status_code == 303
+    assert len(query("SELECT id FROM moderation_decisions")) == 1
+    assert len(_catalog_events()) == 1
+
+
+def test_other_decision_after_approval_is_refused(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    requested_at = _requested_at("trade_points", trade_point_id)
+    _admin_signs_in(client)
+    _approve_trade_point(client, trade_point_id, requested_at)
+
+    response = _reject_trade_point(client, trade_point_id, requested_at=requested_at)
+
+    assert response.status_code == 409
+    assert _status("trade_points", trade_point_id) == "approved"
+    assert len(query("SELECT id FROM moderation_decisions")) == 1
+
+
+@pytest.mark.parametrize("requested_at", ["", "вчера", "2026-12-03T10:00:00"])
+def test_unreadable_version_is_refused(client: TestClient, requested_at: str) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    response = _approve_trade_point(client, trade_point_id, requested_at=requested_at)
+
+    assert response.status_code == 409
+    assert _status("trade_points", trade_point_id) == "pending"
+
+
+def test_deleted_product_is_not_found(client: TestClient) -> None:
+    _, product_id = _seller_with_pending_product(client)
+    requested_at = _requested_at("products", product_id)
+    query("DELETE FROM products WHERE id = :id", id=uuid.UUID(product_id))
+    _admin_signs_in(client)
+
+    response = _approve_product(client, product_id, requested_at=requested_at)
+
+    assert response.status_code == 404
+    assert "Товар не найден" in response.text
+
+
+def test_wrong_id_in_address_is_not_found(client: TestClient) -> None:
+    _admin_signs_in(client)
+
+    response = _decide(
+        client,
+        "/account/moderation/trade-points/not-a-uuid/approve",
+        "2026-12-03T10:00:00+00:00",
+    )
+
+    assert response.status_code == 404
+    assert "Точка не найдена" in response.text
+
+
+# Журнал
+
+
+def test_journal_keeps_decision_after_product_is_deleted(client: TestClient) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id, reason="prohibited_goods")
+    _seller_signs_in(client)
+
+    client.post(
+        f"/account/points/{trade_point_id}/products/{product_id}/delete",
+        data={"csrf_token": csrf_token_from(client, "/account/settings")},
+    )
+
+    assert query("SELECT id FROM products") == []
+    journal = query("SELECT item_id, reason, checked_content FROM moderation_decisions")
+    assert journal[0]["item_id"] == uuid.UUID(product_id)
+    assert journal[0]["reason"] == "prohibited_goods"
+    assert journal[0]["checked_content"]["name"] == "Унитаз-компакт Cersanit Parva"
+
+
+# Письма
+
+
+def test_seller_gets_letter_when_trade_point_is_approved(
+    client: TestClient, sent_letters: list[Letter]
+) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _approve_trade_point(client, trade_point_id)
+
+    deliver_outbox_events()
+
+    letters = _letters_with_subject(sent_letters, "Точка на Donseller одобрена")
+    assert len(letters) == 1
+    letter = letters[0]
+    link = f"{settings.FRONTEND_URL}/account/points/{trade_point_id}/products/new"
+    assert letter.recipient == SELLER_EMAIL
+    assert "Ваша точка «Сантехника у Сергея» прошла проверку." in letter.text
+    assert link in letter.text
+    assert letter.html.startswith("<!doctype html>")
+    assert f'href="{link}"' in letter.html
+
+
+def test_trade_point_rejection_letter_has_reason_and_contacts(
+    client: TestClient, sent_letters: list[Letter]
+) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _reject_trade_point(client, trade_point_id, reason="not_in_profile", comment="Только канцелярия")
+
+    deliver_outbox_events()
+
+    letter = _letters_with_subject(sent_letters, "Точка на Donseller не прошла проверку")[0]
+    assert letter.recipient == SELLER_EMAIL
+    assert "Точка «Сантехника у Сергея» не прошла проверку." in letter.text
+    assert "Причина: Не по профилю Donseller. Donseller — для товаров" in letter.text
+    assert "Комментарий проверяющего: Только канцелярия" in letter.text
+    assert f"{settings.FRONTEND_URL}/account/points/{trade_point_id}/edit" in letter.text
+    assert "Почта: chernovoleg721@yandex.ru" in letter.text
+    assert "Telegram: @chernov_developer" in letter.text
+    for contact in CONTACTS:
+        assert contact in letter.html
+
+
+def test_product_rejection_letter_leads_to_product(
+    client: TestClient, sent_letters: list[Letter]
+) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id, reason="offensive_text")
+
+    deliver_outbox_events()
+
+    letter = _letters_with_subject(sent_letters, "Товар на Donseller не прошёл проверку")[0]
+    assert "Товар «Унитаз-компакт Cersanit Parva» не прошёл проверку." in letter.text
+    assert "Причина: Оскорбительный текст. Уберите грубые и оскорбительные слова." in letter.text
+    assert "Комментарий проверяющего" not in letter.text
+    assert (
+        f"{settings.FRONTEND_URL}/account/points/{trade_point_id}/products/{product_id}/edit"
+        in letter.text
+    )
+
+
+# Продавец удалил товар раньше, чем ушло письмо: ссылке некуда вести
+def test_no_letter_about_deleted_product(client: TestClient, sent_letters: list[Letter]) -> None:
+    _, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id)
+    query("DELETE FROM products WHERE id = :id", id=uuid.UUID(product_id))
+
+    deliver_outbox_events()
+
+    assert _letters_with_subject(sent_letters, "Товар на Donseller не прошёл проверку") == []
+
+
+# Заблокированному кабинет закрыт — письмо со ссылкой в кабинет не нужно
+def test_no_letter_to_blocked_seller(client: TestClient, sent_letters: list[Letter]) -> None:
+    _, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id)
+    query("UPDATE users SET status = 'blocked' WHERE email = :email", email=SELLER_EMAIL)
+
+    deliver_outbox_events()
+
+    assert _letters_with_subject(sent_letters, "Товар на Donseller не прошёл проверку") == []

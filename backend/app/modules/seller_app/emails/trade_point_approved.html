@@ -1,0 +1,11 @@
+{% extends "site/templates/email_layout.html" %}
+{% from "site/templates/email_parts.html" import title, paragraph, button, link_fallback %}
+
+{% block preheader %}Точка «{{ item_name }}» прошла проверку.{% endblock %}
+
+{% block content %}
+  {{ title("Точка одобрена") }}
+  {% call paragraph() %}Ваша точка «{{ item_name }}» прошла проверку. Теперь можно добавлять товары — после проверки их увидят покупатели.{% endcall %}
+  {{ button(link, "Добавить товар") }}
+  {{ link_fallback(link) }}
+{% endblock %}

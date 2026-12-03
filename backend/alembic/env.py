@@ -16,6 +16,7 @@ import app.modules.auth.domain.personal_data_consent
 import app.modules.auth.domain.user
 import app.modules.auth.domain.user_session
 import app.modules.catalog.domain.city
+import app.modules.catalog.domain.moderation_decision
 import app.modules.catalog.domain.product
 import app.modules.catalog.domain.product_category
 import app.modules.catalog.domain.trade_point

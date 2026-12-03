@@ -1,4 +1,5 @@
 {# Части HTML-писем. Цвета — как на сайте, контраст с фоном не ниже 4,5:1 #}
+{% from "site/templates/support_contacts.html" import support_email, support_telegram %}
 
 {# Заголовок письма #}
 {% macro title(text) -%}
@@ -24,6 +25,12 @@
 {# Ссылка текстом под кнопкой: если кнопка не открывается #}
 {% macro link_fallback(url) -%}
   <p style="margin:8px 0 0;padding-top:16px;border-top:1px solid #e7e5e4;font-size:13px;line-height:20px;color:#78716c;">Если кнопка не открывается, скопируйте ссылку в браузер:<br /><a href="{{ url }}" style="color:#c44700;word-break:break-all;">{{ url }}</a></p>
+{%- endmacro %}
+
+{# «Не согласны с решением?» — почта и Telegram администрации
+   (адреса — в support_contacts.html). Серый фон — текст 7:1 #}
+{% macro appeal() -%}
+  <p style="margin:0 0 16px;padding:12px 16px;border-radius:12px;background-color:#f5f5f4;font-size:14px;line-height:22px;color:#57534e;">Не согласны с решением? Напишите нам — разберёмся:<br />Почта: <a href="mailto:{{ support_email }}" style="color:#c44700;">{{ support_email }}</a><br />Telegram: <a href="https://t.me/{{ support_telegram }}" style="color:#c44700;">@{{ support_telegram }}</a></p>
 {%- endmacro %}
 
 {# Код подтверждения крупными цифрами #}

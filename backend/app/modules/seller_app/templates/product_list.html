@@ -1,5 +1,8 @@
 {% from "site/templates/icons.html" import icon %}
+{% from "site/templates/support_contacts.html" import support_contacts %}
 {% from "catalog/templates/catalog_names.html" import price_with_unit, availability_name, product_moderation_name, moderation_badge %}
+{% from "catalog/templates/rejection_reasons.html" import rejection_reason_name %}
+{% from "seller_app/templates/rejection_notice.html" import rejection_reason_text %}
 
 {# Товары точки: фильтр, строки с быстрыми действиями, окно удаления.
    Быстрые действия — обычные формы: без JavaScript страница перезагружается
@@ -94,6 +97,27 @@
   </div>
 {%- endmacro %}
 
+{# Отказ в строке товара: причина с комментарием и «Не согласны?» — окно
+   с подсказкой и контактами (popover, без JavaScript) #}
+{% macro product_rejection(product, product_path) -%}
+  <p class="product-row__rejection">Не прошёл проверку{% if product.rejection %}: {{ rejection_reason_name(product.rejection.reason) }}{% if product.rejection.comment %} — {{ product.rejection.comment }}{% endif %}{% endif %}</p>
+  <button class="button-link product-row__appeal" type="button" popovertarget="appeal-{{ product.id }}">Не согласны?</button>
+  <div class="dialog" id="appeal-{{ product.id }}" popover role="dialog" aria-labelledby="appeal-title-{{ product.id }}">
+    <div class="dialog__form">
+      <h2 class="dialog__title" id="appeal-title-{{ product.id }}">«{{ product.name }}» не прошёл проверку</h2>
+      {% if product.rejection %}
+        <p class="dialog__text">Причина: {{ rejection_reason_text(product.rejection) }}</p>
+      {% endif %}
+      <p class="dialog__text">Исправьте товар и сохраните — он снова уйдёт на проверку. Не согласны с решением? Напишите нам — разберёмся:</p>
+      <div class="dialog__contacts">{{ support_contacts() }}</div>
+      <div class="dialog__actions">
+        <a class="button button--primary" href="{{ product_path }}/edit">{{ icon("pencil") }}Исправить</a>
+        <button class="button button--secondary" type="button" popovertarget="appeal-{{ product.id }}" popovertargetaction="hide">Закрыть</button>
+      </div>
+    </div>
+  </div>
+{%- endmacro %}
+
 {# Строка товара. id — для toggle-form.js (замена строки), row-N —
    якорь для «Показать ещё» #}
 {% macro product_row(page, product, number, csrf_token) -%}
@@ -102,6 +126,9 @@
     <div class="product-row__main">
       <a class="product-row__name" id="row-{{ number }}" href="{{ product_path }}/edit">{{ product.name }}</a>
       <p class="product-row__meta">{{ product.category_name }}{% if product.brand %} · {{ product.brand }}{% endif %}{% if product.origin %} · {{ product.origin }}{% endif %}</p>
+      {% if product.moderation_status == "rejected" %}
+        {{ product_rejection(product, product_path) }}
+      {% endif %}
     </div>
     <p class="product-row__price">{{ price_with_unit(product.price, product.price_unit) }}</p>
     <div class="product-row__badges">

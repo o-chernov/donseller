@@ -1,0 +1,40 @@
+{# Причины отказа проверки по коду: RejectionReason в
+   catalog/domain/moderation.py. Название — для админа и продавца,
+   подсказка — продавцу: что не так и что исправить. Отдельно от
+   catalog_names.html и без фильтров страниц: файл импортируют и письма,
+   а у движка писем фильтров страниц нет #}
+
+{% macro rejection_reason_name(reason) -%}
+  {%- if reason == "not_in_profile" -%}
+    Не по профилю Donseller
+  {%- elif reason == "prohibited_goods" -%}
+    Запрещённый товар
+  {%- elif reason == "misleading_info" -%}
+    Недостоверные данные
+  {%- elif reason == "unclear_text" -%}
+    Непонятный или небрежный текст
+  {%- elif reason == "contacts_in_text" -%}
+    Контакты в тексте
+  {%- elif reason == "offensive_text" -%}
+    Оскорбительный текст
+  {%- elif reason == "other" -%}
+    Другое
+  {%- endif -%}
+{%- endmacro %}
+
+{# У «Другого» подсказки нет: что не так, объясняет комментарий #}
+{% macro rejection_reason_hint(reason) -%}
+  {%- if reason == "not_in_profile" -%}
+    Donseller — для товаров, за которыми приезжают посмотреть лично: мебель, техника, сантехника, одежда. Мелочи вроде канцелярии удобнее покупать на маркетплейсах.
+  {%- elif reason == "prohibited_goods" -%}
+    Такие товары нельзя продавать через Donseller.
+  {%- elif reason == "misleading_info" -%}
+    Цена, адрес или описание не соответствуют действительности.
+  {%- elif reason == "unclear_text" -%}
+    Из названия или описания непонятно, что продаётся, или в тексте много ошибок, заглавных букв, смайлов.
+  {%- elif reason == "contacts_in_text" -%}
+    Уберите телефон, ссылки и соцсети из названия и описания: покупатели напишут вам через Donseller.
+  {%- elif reason == "offensive_text" -%}
+    Уберите грубые и оскорбительные слова.
+  {%- endif -%}
+{%- endmacro %}

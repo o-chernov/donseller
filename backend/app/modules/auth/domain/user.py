@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import String, false, func
+from sqlalchemy import ColumnElement, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 from uuid6 import uuid7
 
@@ -51,6 +51,12 @@ class User(Base):
 # для всех проверок
 def is_user_blocked(user: User) -> bool:
     return user.status == UserStatus.BLOCKED
+
+
+# То же правило для запросов к базе: условие «пользователь не заблокирован».
+# Нужно, например, очереди проверки — записи заблокированных в неё не попадают
+def not_blocked_condition() -> ColumnElement[bool]:
+    return User.status != UserStatus.BLOCKED
 
 
 # Закрыть пользователю доступ к сайту. Кто, когда и почему блокирует,

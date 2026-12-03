@@ -1,0 +1,12 @@
+{# Контакты администрации: оспорить блокировку или решение проверки, задать
+   вопрос. Одно место для страниц и писем: письма берут отсюда адреса,
+   а вёрстку делают свою (таблицы и стили в атрибутах). Адреса заданы
+   раньше макроса — макрос берёт их отсюда #}
+{% set support_email = "chernovoleg721@yandex.ru" %}
+{% set support_telegram = "chernov_developer" %}
+
+{# Контакты на странице сайта: почта и Telegram, по строке на каждый #}
+{% macro support_contacts() -%}
+  <p>Почта: <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
+  <p>Telegram: <a href="https://t.me/{{ support_telegram }}" target="_blank" rel="noopener">@{{ support_telegram }}<span class="visually-hidden"> (откроется в новой вкладке)</span></a></p>
+{%- endmacro %}

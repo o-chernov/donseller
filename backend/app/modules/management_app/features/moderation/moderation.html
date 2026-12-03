@@ -1,0 +1,184 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import error_text %}
+{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, price_with_unit %}
+{% from "catalog/templates/rejection_reasons.html" import rejection_reason_name %}
+{% set page_title = "Проверка" %}
+
+{# Раздел админа «Проверка»: точки и товары, которые ждут решения, старые
+   первыми. Вкладки — обычные ссылки. Одобрить — только из окна
+   подтверждения: случайное нажатие ничего не одобрит. Отклонить — окно
+   с причиной и комментарием. Окна — HTML-атрибут popover, без JavaScript.
+   В формах решения — время отправки записи на проверку: решение применится,
+   только если продавец с тех пор не менял текст. queue — очередь из
+   сервиса, tab — вкладка: trade_point или product #}
+
+{# Поле проверяемого текста. Пустое не показываем #}
+{% macro text_field(label, value) -%}
+  {%- if value %}
+    <div class="moderation-card__field">
+      <dt>{{ label }}</dt>
+      <dd>{{ value }}</dd>
+    </div>
+  {%- endif %}
+{%- endmacro %}
+
+{# Поле текста по ключу копии в журнале: для «Изменилось: …» #}
+{% macro content_field_name(field) -%}
+  {%- if field == "name" -%}
+    название
+  {%- elif field == "address" -%}
+    адрес
+  {%- elif field == "location_details" -%}
+    место или ориентир
+  {%- elif field == "opening_hours_note" -%}
+    примечание к времени работы
+  {%- elif field == "description" -%}
+    описание
+  {%- elif field == "brand" -%}
+    бренд
+  {%- elif field == "origin" -%}
+    страна или регион
+  {%- endif -%}
+{%- endmacro %}
+
+{# Прошлая проверка: решение, причина и что изменилось в тексте с тех пор #}
+{% macro previous_check_line(check, tab) -%}
+  {%- if check %}
+    <p class="moderation-card__previous">
+      Прошлая проверка {{ check.decided_at | display_datetime }}:
+      {% if check.verdict == "approved" -%}
+        {{ "одобрена" if tab == "trade_point" else "одобрен" }}.
+      {%- else -%}
+        {{ "отклонена" if tab == "trade_point" else "отклонён" }} — {{ rejection_reason_name(check.reason) }}{% if check.comment %} ({{ check.comment }}){% endif %}.
+      {%- endif %}
+      {% if check.changed_fields -%}
+        Изменилось: {% for field in check.changed_fields %}{{ content_field_name(field) }}{% if not loop.last %}, {% endif %}{% endfor %}.
+      {%- else -%}
+        Текст не изменился.
+      {%- endif %}
+    </p>
+  {%- endif %}
+{%- endmacro %}
+
+{# Скрытые поля форм решения: CSRF, версия записи, длина списка и номер
+   строки — для возврата к тому же месту #}
+{% macro decision_fields(item, number, shown, csrf_token) -%}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <input type="hidden" name="requested_at" value="{{ item.requested_at.isoformat() }}" />
+  <input type="hidden" name="shown" value="{{ shown }}" />
+  <input type="hidden" name="row" value="{{ number }}" />
+{%- endmacro %}
+
+{# Кнопки и окна решения. Видимая «Одобрить» только открывает окно,
+   форму отправляет кнопка в окне #}
+{% macro decision_actions(item, number, item_path, approve_text, shown, csrf_token, rejection_reasons, comment_max_length) -%}
+  <div class="moderation-card__actions">
+    <button class="button button--primary button--small" type="button" popovertarget="approve-{{ number }}">Одобрить</button>
+    <div class="dialog" id="approve-{{ number }}" popover role="dialog" aria-labelledby="approve-title-{{ number }}">
+      <form class="dialog__form" method="post" action="{{ item_path }}/approve">
+        {{ decision_fields(item, number, shown, csrf_token) }}
+        <h2 class="dialog__title" id="approve-title-{{ number }}">Одобрить «{{ item.name }}»?</h2>
+        <p class="dialog__text">{{ approve_text }}</p>
+        <div class="dialog__actions">
+          <button class="button button--primary" type="submit">Одобрить</button>
+          <button class="button button--secondary" type="button" popovertarget="approve-{{ number }}" popovertargetaction="hide">Отмена</button>
+        </div>
+      </form>
+    </div>
+
+    <button class="button button--danger-outline button--small" type="button" popovertarget="reject-{{ number }}">Отклонить</button>
+    <div class="dialog" id="reject-{{ number }}" popover role="dialog" aria-labelledby="reject-title-{{ number }}">
+      <form class="dialog__form" method="post" action="{{ item_path }}/reject">
+        {{ decision_fields(item, number, shown, csrf_token) }}
+        <h2 class="dialog__title" id="reject-title-{{ number }}">Отклонить «{{ item.name }}»?</h2>
+        <div class="form-field">
+          <label class="form-field__label" for="reason-{{ number }}">Причина</label>
+          <select class="form-field__input" id="reason-{{ number }}" name="reason" required>
+            <option value="" selected disabled>Выберите причину</option>
+            {% for reason in rejection_reasons %}
+              <option value="{{ reason }}">{{ rejection_reason_name(reason) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="form-field__label" for="comment-{{ number }}">Комментарий <span class="form-field__optional">(необязательно)</span></label>
+          <textarea class="form-field__input form-field__textarea" id="comment-{{ number }}" name="comment" maxlength="{{ comment_max_length }}" rows="3" aria-describedby="comment-hint-{{ number }}"></textarea>
+          <p class="form-field__hint" id="comment-hint-{{ number }}">Продавец увидит причину и комментарий. Для «Другого» комментарий обязателен.</p>
+        </div>
+        <div class="dialog__actions">
+          <button class="button button--danger" type="submit">Отклонить</button>
+          <button class="button button--secondary" type="button" popovertarget="reject-{{ number }}" popovertargetaction="hide">Отмена</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{%- endmacro %}
+
+{% block notices %}
+  {{ super() }}
+  {% if notice == "trade_point_approved" %}
+    <p class="notice notice--success" role="status">Точка одобрена. Продавец получит письмо: теперь можно добавлять товары.</p>
+  {% elif notice == "trade_point_rejected" %}
+    <p class="notice notice--success" role="status">Точка отклонена. Продавец увидит причину в кабинете и получит письмо.</p>
+  {% elif notice == "product_approved" %}
+    <p class="notice notice--success" role="status">Товар одобрен.</p>
+  {% elif notice == "product_rejected" %}
+    <p class="notice notice--success" role="status">Товар отклонён. Продавец увидит причину в кабинете и получит письмо.</p>
+  {% endif %}
+  {% for error in form_errors + (field_errors.values() | list) %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  <nav class="moderation-tabs" aria-label="Что проверять">
+    <a class="moderation-tabs__link" href="/account/moderation"{% if tab == "trade_point" %} aria-current="page"{% endif %}>Точки <span class="moderation-tabs__count">{{ queue.counts.trade_points }}</span></a>
+    <a class="moderation-tabs__link" href="/account/moderation/products"{% if tab == "product" %} aria-current="page"{% endif %}>Товары <span class="moderation-tabs__count">{{ queue.counts.products }}</span></a>
+  </nav>
+
+  {% if queue.items %}
+    <p class="account__lead">Сначала те, что ждут дольше. Показано: {{ queue.items | length }}.</p>
+    <ol class="moderation-list">
+      {% for item in queue.items %}
+        {% set number = loop.index %}
+        <li class="panel moderation-card" id="item-{{ number }}">
+          <div class="moderation-card__head">
+            <h2 class="moderation-card__name">{{ item.name }}</h2>
+            <p class="moderation-card__waiting">На проверке с {{ item.requested_at | display_datetime }}</p>
+          </div>
+          {% if tab == "trade_point" %}
+            <p class="moderation-card__meta">{{ trade_point_kind_name(item.kind) }} · {{ item.city_name }} · {{ item.seller_email }}</p>
+            <dl class="moderation-card__fields">
+              {{ text_field("Адрес", item.address) }}
+              {{ text_field("Место или ориентир", item.location_details) }}
+              {{ text_field("Примечание к времени работы", item.opening_hours_note) }}
+              {{ text_field("Описание", item.description) }}
+            </dl>
+            {{ previous_check_line(item.previous_check, tab) }}
+            {{ decision_actions(item, number, "/account/moderation/trade-points/" ~ item.id, "Продавец сможет добавлять товары и получит письмо.", shown, csrf_token, rejection_reasons, comment_max_length) }}
+          {% else %}
+            <p class="moderation-card__meta">{{ item.category_name }} · {{ price_with_unit(item.price, item.price_unit) }}</p>
+            <p class="moderation-card__meta">Точка «{{ item.trade_point_name }}» · {{ trade_point_kind_name(item.trade_point_kind) }} · {{ item.city_name }} · {{ item.seller_email }}</p>
+            <dl class="moderation-card__fields">
+              {{ text_field("Бренд", item.brand) }}
+              {{ text_field("Страна или регион", item.origin) }}
+              {{ text_field("Описание", item.description) }}
+            </dl>
+            {{ previous_check_line(item.previous_check, tab) }}
+            {{ decision_actions(item, number, "/account/moderation/products/" ~ item.id, "Продавец увидит в кабинете статус «Одобрен».", shown, csrf_token, rejection_reasons, comment_max_length) }}
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% if queue.has_more %}
+      <a class="button button--secondary moderation-more" href="{{ queue_path }}?shown={{ shown + portion_size }}#item-{{ shown + 1 }}">Показать ещё {{ portion_size }}</a>
+    {% endif %}
+  {% else %}
+    <div class="panel empty-state">
+      <span class="empty-state__icon">{{ icon("shield") }}</span>
+      <h2 class="empty-state__title">Всё проверено</h2>
+      <p class="empty-state__text">{% if tab == "trade_point" %}Точек на проверке нет.{% else %}Товаров на проверке нет.{% endif %}</p>
+    </div>
+  {% endif %}
+{% endblock %}

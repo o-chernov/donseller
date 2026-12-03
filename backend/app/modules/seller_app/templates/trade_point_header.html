@@ -1,17 +1,22 @@
 {% from "site/templates/icons.html" import icon %}
 {% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_moderation_name, moderation_badge, payment_method_name %}
 {% from "seller_app/templates/opening_hours.html" import day_text, week_list %}
+{% from "seller_app/templates/rejection_notice.html" import rejection_block %}
 
-{# Шапка точки: название, тип, статус проверки, адрес, время работы сегодня
-   и по дням, оплата, описание. «Часы по дням» и «Описание» раскрываются
-   элементом details — без JavaScript. card — TradePointCard из сервиса,
-   today — сегодняшний день недели по Москве #}
+{# Шапка точки: название, тип, статус проверки, отказ с причиной, адрес,
+   время работы сегодня и по дням, оплата, описание. «Часы по дням»
+   и «Описание» раскрываются элементом details — без JavaScript.
+   card — TradePointCard из сервиса, today — сегодняшний день недели
+   по Москве #}
 {% macro trade_point_header(card, weekdays, today) -%}
   <section class="panel trade-point-card" aria-labelledby="trade-point-name">
     <div class="trade-point-card__head">
       <h2 class="trade-point-card__name" id="trade-point-name">{{ card.name }}</h2>
       {{ moderation_badge(card.moderation_status, trade_point_moderation_name(card.moderation_status)) }}
     </div>
+    {% if card.moderation_status == "rejected" %}
+      {{ rejection_block(card.rejection, "Точка не прошла проверку", "Исправьте данные и сохраните — точка снова уйдёт на проверку.") }}
+    {% endif %}
     <p class="trade-point-card__line">
       {{ icon("map-pin") }}
       <span>

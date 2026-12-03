@@ -58,10 +58,9 @@
     {% endif %}
   </div>
 
+  {# Отклонённая точка: причина и контакты — в шапке точки #}
   {% if card.moderation_status == "pending" %}
     <p class="notice notice--warning">Точка на проверке с {{ card.moderation_requested_at | display_datetime }}. Покупатели её пока не видят.{% if not page.can_add_products %} Товары можно будет добавить после одобрения.{% endif %}</p>
-  {% elif card.moderation_status == "rejected" %}
-    <p class="notice notice--error">Точка не прошла проверку. Исправьте данные и сохраните — она снова уйдёт на проверку.</p>
   {% endif %}
 
   {{ trade_point_header(card, weekdays, today) }}
@@ -75,6 +74,13 @@
     </div>
     {% if not page.can_add_products %}
       <p class="locked-state">{{ icon("lock") }}<span>Добавлять товары можно после одобрения точки.</span></p>
+    {% endif %}
+    {# Отклонённые товары не теряются среди сотни других: число и ссылка
+       на фильтр «Отклонённые» #}
+    {% if page.rejected_products_count %}
+      <div class="notice notice--error">
+        <p>Отклонено товаров: {{ page.rejected_products_count }}. Исправьте товар и сохраните — он снова уйдёт на проверку.{% if page.filters.moderation_status != "rejected" %} <a href="/account/points/{{ card.id }}?moderation=rejected">Показать отклонённые</a>{% endif %}</p>
+      </div>
     {% endif %}
     {% if page.total_products %}
       {{ product_filters(page) }}

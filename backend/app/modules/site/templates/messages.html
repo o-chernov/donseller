@@ -71,6 +71,14 @@
     На вашем тарифе можно открыть {{ error.params.max_trade_points }} {{ plural(error.params.max_trade_points, "точку", "точки", "точек") }}. Больше точек — в тарифе Pro, он появится позже
   {%- elif error.code == "CATALOG_TRADE_POINT_NOT_APPROVED" -%}
     Товары можно добавлять, когда точка пройдёт проверку
+  {%- elif error.code == "CATALOG_MODERATION_ITEM_CHANGED" -%}
+    Запись изменилась или уже проверена — посмотрите её ещё раз
+  {%- elif error.code == "CATALOG_REJECTION_REASON_REQUIRED" -%}
+    Выберите причину отказа из списка
+  {%- elif error.code == "CATALOG_REJECTION_COMMENT_REQUIRED" -%}
+    Для «Другого» напишите комментарий: продавец должен понять, что исправить
+  {%- elif error.code == "CATALOG_REJECTION_COMMENT_TOO_LONG" -%}
+    Комментарий длиннее {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_TRADE_POINT_NAME_INVALID" -%}
     Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_TRADE_POINT_KIND_REQUIRED" -%}

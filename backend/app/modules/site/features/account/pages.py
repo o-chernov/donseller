@@ -35,6 +35,7 @@ class AccountSection:
 SELLER_TRADE_POINT = AccountSection("/account/points", "Моя точка", "store")
 BUYER_CATALOG = AccountSection("/account", "Каталог", "catalog")
 USERS = AccountSection("/account/users", "Пользователи", "users")
+MODERATION = AccountSection("/account/moderation", "Проверка", "shield")
 MESSAGES = AccountSection("/account/messages", "Сообщения", "message")
 SETTINGS = AccountSection("/account/settings", "Настройки", "settings")
 
@@ -44,7 +45,7 @@ SETTINGS = AccountSection("/account/settings", "Настройки", "settings")
 ACCOUNT_MENU_BY_ROLE: dict[UserRole, tuple[AccountSection, ...]] = {
     UserRole.SELLER: (SELLER_TRADE_POINT, MESSAGES, SETTINGS),
     UserRole.BUYER: (BUYER_CATALOG, MESSAGES, SETTINGS),
-    UserRole.ADMIN: (USERS, SETTINGS),
+    UserRole.ADMIN: (USERS, MODERATION, SETTINGS),
 }
 
 # Главные страницы, которые рисует этот модуль. У продавца и админа главная —

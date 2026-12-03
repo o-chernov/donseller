@@ -1,0 +1,18 @@
+{% extends "site/templates/email_layout.html" %}
+{% from "site/templates/email_parts.html" import title, paragraph, button, link_fallback, appeal %}
+{% from "catalog/templates/rejection_reasons.html" import rejection_reason_name, rejection_reason_hint %}
+
+{% block preheader %}Товар «{{ item_name }}» не прошёл проверку.{% endblock %}
+
+{% block content %}
+  {{ title("Товар не прошёл проверку") }}
+  {% call paragraph() %}Товар «{{ item_name }}» не прошёл проверку.{% endcall %}
+  {% call paragraph() %}Причина: {{ rejection_reason_name(reason) }}.{% set hint = rejection_reason_hint(reason) %}{% if hint %} {{ hint }}{% endif %}{% endcall %}
+  {% if comment %}
+    {% call paragraph() %}Комментарий проверяющего: {{ comment }}{% endcall %}
+  {% endif %}
+  {% call paragraph() %}Исправьте товар и сохраните — он снова уйдёт на проверку.{% endcall %}
+  {{ button(link, "Исправить товар") }}
+  {{ appeal() }}
+  {{ link_fallback(link) }}
+{% endblock %}

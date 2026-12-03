@@ -27,10 +27,13 @@ from app.modules.catalog.domain.errors import (
     VisibilityInvalid,
 )
 from app.modules.catalog.domain.moderation import (
+    ModeratedItemKind,
     ModerationStatus,
+    ModerationSubject,
     needs_moderation_after_edit,
     send_to_moderation,
 )
+from app.modules.catalog.domain.trade_point import TradePoint
 
 # Товар торговой точки. Три независимых состояния — три колонки: проверка
 # (moderation_status), наличие (availability) и скрытие продавцом (is_hidden).
@@ -251,10 +254,27 @@ def product_input_from(product: Product) -> ProductInput:
     )
 
 
-# Текст, который проверяет модерация. Цена, единица, наличие, категория
+# Текст, который проверяет модерация: его правка отправляет товар на проверку
+# снова, а копия уходит в журнал решений. Цена, единица, наличие, категория
 # и скрытие меняются без проверки
-def _moderated_text(product: Product) -> tuple[str | None, ...]:
-    return (product.name, product.brand, product.origin, product.description)
+def product_moderated_content(product: Product) -> dict[str, str | None]:
+    return {
+        "name": product.name,
+        "brand": product.brand,
+        "origin": product.origin,
+        "description": product.description,
+    }
+
+
+# Товар для решения проверки. Продавец — владелец точки товара
+def product_moderation_subject(product: Product, seller_id: uuid.UUID) -> ModerationSubject:
+    return ModerationSubject(
+        kind=ModeratedItemKind.PRODUCT,
+        item_id=product.id,
+        item=product,
+        seller_id=seller_id,
+        content=product_moderated_content(product),
+    )
 
 
 def _assign_fields(product: Product, fields: ProductFields) -> None:
@@ -282,9 +302,9 @@ def add_product(
 
 # Правка товара. Возвращает, ушёл ли товар на проверку снова
 def apply_product_fields(product: Product, fields: ProductFields, now: datetime) -> bool:
-    text_before = _moderated_text(product)
+    text_before = product_moderated_content(product)
     _assign_fields(product, fields)
-    if needs_moderation_after_edit(product, _moderated_text(product) != text_before):
+    if needs_moderation_after_edit(product, product_moderated_content(product) != text_before):
         send_to_moderation(product, now)
         return True
     return False
@@ -325,7 +345,37 @@ async def find_point_product(
     return product
 
 
-async def count_point_products(session: AsyncSession, trade_point_id: uuid.UUID) -> int:
-    return await session.scalar(
+# Товар по id вместе с его точкой (продавец — владелец точки), без проверки
+# владельца — для проверки админом (позже ИИ). Блокируется только строка
+# товара. Нет товара или кривой id (None) — «товар не найден»
+async def find_product_with_trade_point(
+    session: AsyncSession, product_id: uuid.UUID | None, *, for_update: bool = False
+) -> tuple[Product, TradePoint]:
+    if product_id is None:
+        raise ProductNotFound()
+    statement = (
+        select(Product, TradePoint)
+        .join(TradePoint, TradePoint.id == Product.trade_point_id)
+        .where(Product.id == product_id)
+    )
+    if for_update:
+        statement = statement.with_for_update(of=Product)
+    row = (await session.execute(statement)).first()
+    if row is None:
+        raise ProductNotFound()
+    product, trade_point = row
+    return product, trade_point
+
+
+# Сколько товаров в точке: всех или с этим статусом проверки
+async def count_point_products(
+    session: AsyncSession,
+    trade_point_id: uuid.UUID,
+    moderation_status: ModerationStatus | None = None,
+) -> int:
+    statement = (
         select(func.count()).select_from(Product).where(Product.trade_point_id == trade_point_id)
-    ) or 0
+    )
+    if moderation_status is not None:
+        statement = statement.where(Product.moderation_status == moderation_status)
+    return await session.scalar(statement) or 0

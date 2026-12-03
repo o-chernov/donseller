@@ -30,7 +30,9 @@ from app.modules.catalog.domain.errors import (
     TradePointNotFound,
 )
 from app.modules.catalog.domain.moderation import (
+    ModeratedItemKind,
     ModerationStatus,
+    ModerationSubject,
     is_approved,
     needs_moderation_after_edit,
     send_to_moderation,
@@ -243,15 +245,26 @@ def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
 
 
 # Текст, который проверяет модерация. Его правка отправляет точку на проверку
-# снова; тип, город, часы и способы оплаты — значения из списков, их правка
-# проверки не требует
-def _moderated_text(trade_point: TradePoint) -> tuple[str | None, ...]:
-    return (
-        trade_point.name,
-        trade_point.address,
-        trade_point.location_details,
-        trade_point.opening_hours_note,
-        trade_point.description,
+# снова, а копия уходит в журнал решений. Тип, город, часы и способы оплаты —
+# значения из списков, их правка проверки не требует
+def trade_point_moderated_content(trade_point: TradePoint) -> dict[str, str | None]:
+    return {
+        "name": trade_point.name,
+        "address": trade_point.address,
+        "location_details": trade_point.location_details,
+        "opening_hours_note": trade_point.opening_hours_note,
+        "description": trade_point.description,
+    }
+
+
+# Точка для решения проверки: продавец и проверяемый текст
+def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject:
+    return ModerationSubject(
+        kind=ModeratedItemKind.TRADE_POINT,
+        item_id=trade_point.id,
+        item=trade_point,
+        seller_id=trade_point.seller_id,
+        content=trade_point_moderated_content(trade_point),
     )
 
 
@@ -282,9 +295,11 @@ def add_trade_point(
 def apply_trade_point_fields(
     trade_point: TradePoint, fields: TradePointFields, now: datetime
 ) -> bool:
-    text_before = _moderated_text(trade_point)
+    text_before = trade_point_moderated_content(trade_point)
     _assign_fields(trade_point, fields)
-    if needs_moderation_after_edit(trade_point, _moderated_text(trade_point) != text_before):
+    if needs_moderation_after_edit(
+        trade_point, trade_point_moderated_content(trade_point) != text_before
+    ):
         send_to_moderation(trade_point, now)
         return True
     return False
@@ -309,6 +324,22 @@ async def find_seller_trade_point(
     statement = select(TradePoint).where(
         TradePoint.id == trade_point_id, TradePoint.seller_id == seller_id
     )
+    if for_update:
+        statement = statement.with_for_update()
+    trade_point = await session.scalar(statement)
+    if trade_point is None:
+        raise TradePointNotFound()
+    return trade_point
+
+
+# Точка по id без проверки владельца — для проверки админом (позже ИИ).
+# Нет точки или кривой id из адреса (None) — «точка не найдена»
+async def find_trade_point(
+    session: AsyncSession, trade_point_id: uuid.UUID | None, *, for_update: bool = False
+) -> TradePoint:
+    if trade_point_id is None:
+        raise TradePointNotFound()
+    statement = select(TradePoint).where(TradePoint.id == trade_point_id)
     if for_update:
         statement = statement.with_for_update()
     trade_point = await session.scalar(statement)

@@ -22,6 +22,7 @@ from app.modules.auth.features.register.pages import router as register_router
 from app.modules.management_app.features.blocked_notice.pages import (
     router as blocked_notice_router,
 )
+from app.modules.management_app.features.moderation.pages import router as moderation_router
 from app.modules.management_app.features.users.pages import router as users_router
 from app.modules.seller_app.features.add_product.pages import router as add_product_router
 from app.modules.seller_app.features.create_trade_point.pages import (
@@ -73,6 +74,7 @@ app.include_router(password_reset_router)
 app.include_router(account_router)
 app.include_router(change_password_router)
 app.include_router(users_router)
+app.include_router(moderation_router)
 app.include_router(blocked_notice_router)
 # «Моя точка» продавца. /account/points/new — раньше страницы точки
 # /account/points/{trade_point_id}: иначе «new» приняли бы за id точки

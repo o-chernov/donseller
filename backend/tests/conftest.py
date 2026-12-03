@@ -49,10 +49,12 @@ from app.modules.auth.subscribers import (  # noqa: E402
     send_password_changed_notice,
     send_password_reset_link,
 )
+from app.modules.seller_app.subscribers import send_moderation_notice  # noqa: E402
 from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
 # Справочники (регионы, города, категории) заполняет миграция — их не очищаем
 APPLICATION_TABLES = (
+    "moderation_decisions",
     "products",
     "trade_points",
     "outbox_events",
@@ -76,6 +78,7 @@ RATE_LIMITERS = (
 # Подписчики, которые отправляют письма: в тестах отправка подменяется
 LETTER_SUBSCRIBER_MODULES = (
     send_email_confirmation,
+    send_moderation_notice,
     send_password_change_code,
     send_password_changed_notice,
     send_password_reset_link,
@@ -290,7 +293,8 @@ def set_trade_point_status(trade_point_id: str, status: str) -> None:
 
 
 # Продавец с подтверждённым email и одобренной точкой. Возвращает id точки.
-# Одобряет пока запрос в базе: админки модерации ещё нет
+# Одобряет запросом в базе: тесты продавца не зависят от раздела «Проверка»
+# и не тратят время на вход админа
 def seller_with_approved_trade_point(client: TestClient, email: str = "ivan@example.com") -> str:
     register(client, email=email)
     confirm_email(email)

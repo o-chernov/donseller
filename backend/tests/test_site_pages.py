@@ -14,6 +14,7 @@ ACCOUNT_PATHS = (
     "/account/messages",
     "/account/settings",
     "/account/users",
+    "/account/moderation",
 )
 # Главная кабинета, которую рисует другой модуль: /account ведёт туда
 HOME_REDIRECT_BY_ROLE = {"seller": "/account/points", "admin": "/account/users"}
@@ -127,7 +128,11 @@ def test_account_page_is_private_and_has_logout(client: TestClient) -> None:
             ("/account", "/account/points", "/account/messages", "/account/settings"),
         ),
         ("buyer", "Каталог", ("/account", "/account/messages", "/account/settings")),
-        ("admin", "Пользователи", ("/account", "/account/users", "/account/settings")),
+        (
+            "admin",
+            "Пользователи",
+            ("/account", "/account/users", "/account/moderation", "/account/settings"),
+        ),
     ],
 )
 def test_account_home_and_menu_depend_on_role(

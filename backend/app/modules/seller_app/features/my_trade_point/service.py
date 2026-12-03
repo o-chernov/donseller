@@ -12,7 +12,12 @@ from app.core.identifiers import parse_uuid
 from app.core.text_input import clean_single_line, search_key
 from app.modules.catalog.domain.city import find_city_name
 from app.modules.catalog.domain.errors import ProductNotFound
-from app.modules.catalog.domain.moderation import ModerationStatus
+from app.modules.catalog.domain.moderation import ModeratedItemKind, ModerationStatus
+from app.modules.catalog.domain.moderation_decision import (
+    RejectionNotice,
+    find_rejection_notice,
+    find_rejection_notices,
+)
 from app.modules.catalog.domain.opening_hours import WeeklyHours
 from app.modules.catalog.domain.product import (
     Availability,
@@ -144,6 +149,8 @@ class TradePointCard:
     description: str | None
     moderation_status: ModerationStatus
     moderation_requested_at: datetime
+    # Причина отказа, если точка отклонена и решение есть в журнале
+    rejection: RejectionNotice | None
 
 
 # Строка товара в списке
@@ -159,6 +166,8 @@ class ProductRow:
     availability: Availability
     is_hidden: bool
     moderation_status: ModerationStatus
+    # Причина отказа, если товар отклонён и решение есть в журнале
+    rejection: RejectionNotice | None
 
 
 @dataclass(frozen=True)
@@ -173,6 +182,8 @@ class TradePointPage:
     has_more: bool
     # Всего товаров в точке, без фильтра
     total_products: int
+    # Сколько из них отклонено — для плашки над списком
+    rejected_products_count: int
     categories: tuple[CategoryOption, ...]
     filters: ProductFilters
 
@@ -215,6 +226,32 @@ async def load_trade_point_page(
             statement.order_by(Product.created_at.desc(), Product.id.desc()).limit(filters.shown + 1)
         )
     )
+    shown_products = products[: filters.shown]
+
+    # Причины отказа — только у отклонённых: у остальных журнал не нужен
+    trade_point_rejection = None
+    if trade_point.moderation_status == ModerationStatus.REJECTED:
+        trade_point_rejection = await find_rejection_notice(
+            session,
+            ModeratedItemKind.TRADE_POINT,
+            trade_point.id,
+            trade_point.moderation_requested_at,
+        )
+    product_rejections = await find_rejection_notices(
+        session,
+        ModeratedItemKind.PRODUCT,
+        [
+            (product.id, product.moderation_requested_at)
+            for product in shown_products
+            if product.moderation_status == ModerationStatus.REJECTED
+        ],
+    )
+    total_products = await count_point_products(session, trade_point.id)
+    rejected_products_count = (
+        await count_point_products(session, trade_point.id, ModerationStatus.REJECTED)
+        if total_products
+        else 0
+    )
 
     return TradePointPage(
         trade_point=TradePointCard(
@@ -230,6 +267,7 @@ async def load_trade_point_page(
             description=trade_point.description,
             moderation_status=trade_point.moderation_status,
             moderation_requested_at=trade_point.moderation_requested_at,
+            rejection=trade_point_rejection,
         ),
         can_add_products=can_add_products(trade_point),
         can_open_another_trade_point=can_open_trade_point(open_count, tariff.limits.max_trade_points),
@@ -246,11 +284,13 @@ async def load_trade_point_page(
                 availability=product.availability,
                 is_hidden=product.is_hidden,
                 moderation_status=product.moderation_status,
+                rejection=product_rejections.get(product.id),
             )
-            for product in products[: filters.shown]
+            for product in shown_products
         ),
         has_more=len(products) > filters.shown,
-        total_products=await count_point_products(session, trade_point.id),
+        total_products=total_products,
+        rejected_products_count=rejected_products_count,
         categories=categories,
         filters=filters,
     )

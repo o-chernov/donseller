@@ -1,0 +1,38 @@
+{% from "catalog/templates/rejection_reasons.html" import rejection_reason_name, rejection_reason_hint %}
+{% from "site/templates/support_contacts.html" import support_contacts %}
+
+{# Отказ проверки у продавца. В любом отказе — что не так, что сделать
+   и куда написать, если продавец не согласен. rejection — RejectionNotice
+   из сервиса или None, если решения в журнале нет (статус поставили
+   запросом в базе): тогда только общий текст #}
+
+{# Причина одной строкой: «Контакты в тексте. Уберите телефон…».
+   У «Другого» подсказки нет — объясняет комментарий #}
+{% macro rejection_reason_text(rejection) -%}
+  {{ rejection_reason_name(rejection.reason) }}.{% set hint = rejection_reason_hint(rejection.reason) %}{% if hint %} {{ hint }}{% endif %}
+{%- endmacro %}
+
+{# «Не согласны? Напишите нам» с контактами администрации #}
+{% macro appeal_contacts() -%}
+  <div class="appeal">
+    <p>Не согласны с решением? Напишите нам — разберёмся:</p>
+    {{ support_contacts() }}
+  </div>
+{%- endmacro %}
+
+{# Блок отказа — в шапке точки и на страницах правки. title — «Точка
+   не прошла проверку», next_step — как отправить на проверку снова #}
+{% macro rejection_block(rejection, title, next_step) -%}
+  <div class="rejection">
+    <p class="rejection__title">{{ title }}</p>
+    {% if rejection %}
+      <p>Причина: {{ rejection_reason_text(rejection) }}</p>
+      {% if rejection.comment %}
+        <p class="rejection__comment">Комментарий проверяющего: {{ rejection.comment }}</p>
+      {% endif %}
+      <p class="rejection__date">Решение от {{ rejection.decided_at | display_datetime }}</p>
+    {% endif %}
+    <p>{{ next_step }}</p>
+    {{ appeal_contacts() }}
+  </div>
+{%- endmacro %}

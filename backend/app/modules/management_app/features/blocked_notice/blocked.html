@@ -1,6 +1,7 @@
 {% extends "site/templates/base.html" %}
 {% from "site/templates/icons.html" import icon %}
 {% from "management_app/templates/block_reasons.html" import block_reason_name %}
+{% from "site/templates/support_contacts.html" import support_contacts %}
 {% set current_page = "account" %}
 
 {% block title %}Аккаунт заблокирован — Donseller{% endblock %}
@@ -30,8 +31,7 @@
 
     <div class="blocked-card__contacts">
       <p>Чтобы оспорить блокировку или задать вопрос, напишите администрации:</p>
-      <p>Почта: <a href="mailto:chernovoleg721@yandex.ru">chernovoleg721@yandex.ru</a></p>
-      <p>Telegram: <a href="https://t.me/chernov_developer" target="_blank" rel="noopener">@chernov_developer<span class="visually-hidden"> (откроется в новой вкладке)</span></a></p>
+      {{ support_contacts() }}
     </div>
 
     <form class="blocked-card__logout" method="post" action="/logout">

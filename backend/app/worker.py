@@ -13,6 +13,8 @@ from app.modules.auth.subscribers.send_password_changed_notice import (
     send_password_changed_notice,
 )
 from app.modules.auth.subscribers.send_password_reset_link import send_password_reset_link
+from app.modules.catalog.domain.events import CatalogEvent
+from app.modules.seller_app.subscribers.send_moderation_notice import send_moderation_notice
 
 # Точка сборки фоновых задач: Celery, кто на какое событие реагирует,
 # расписание. Запуск (deploy/compose.yaml):
@@ -45,6 +47,10 @@ EVENT_SUBSCRIBERS = {
     AuthEvent.PASSWORD_RESET_REQUESTED: [send_password_reset_link],
     AuthEvent.PASSWORD_CHANGE_REQUESTED: [send_password_change_code],
     AuthEvent.PASSWORD_CHANGED: [send_password_changed_notice],
+    # Решения проверки — письмо продавцу
+    CatalogEvent.TRADE_POINT_APPROVED: [send_moderation_notice],
+    CatalogEvent.TRADE_POINT_REJECTED: [send_moderation_notice],
+    CatalogEvent.PRODUCT_REJECTED: [send_moderation_notice],
 }
 
 # Отметка о живом воркере для healthcheck в compose: ретранслятор обновляет её

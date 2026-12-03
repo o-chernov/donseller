@@ -28,6 +28,32 @@ class TradePointNotApproved(AppError):
     status_code = 409
 
 
+# Проверка. Решение — о версии, которую видел проверяющий: продавец с тех пор
+# поправил текст или запись уже проверили — решение не применяется. Действие
+# у проверяющего одно — посмотреть запись ещё раз, поэтому и код один
+class ModerationItemChanged(AppError):
+    code = "CATALOG_MODERATION_ITEM_CHANGED"
+    status_code = 409
+
+
+# Причина отказа не выбрана или не из списка для этого вида записи
+class RejectionReasonRequired(AppError):
+    code = "CATALOG_REJECTION_REASON_REQUIRED"
+    status_code = 400
+
+
+# Для «Другого» нужен комментарий: иначе продавец не поймёт, что исправить
+class RejectionCommentRequired(AppError):
+    code = "CATALOG_REJECTION_COMMENT_REQUIRED"
+    status_code = 400
+
+
+# Параметр max_length — сколько символов можно
+class RejectionCommentTooLong(AppError):
+    code = "CATALOG_REJECTION_COMMENT_TOO_LONG"
+    status_code = 400
+
+
 # Поля точки. Параметры min_length и max_length — допустимая длина
 
 

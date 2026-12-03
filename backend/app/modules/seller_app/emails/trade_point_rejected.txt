@@ -1,0 +1,19 @@
+{% from "catalog/templates/rejection_reasons.html" import rejection_reason_name, rejection_reason_hint -%}
+{% from "site/templates/support_contacts.html" import support_email, support_telegram -%}
+Здравствуйте!
+
+Точка «{{ item_name }}» не прошла проверку.
+
+Причина: {{ rejection_reason_name(reason) }}.{% set hint = rejection_reason_hint(reason) %}{% if hint %} {{ hint }}{% endif %}
+{% if comment %}
+Комментарий проверяющего: {{ comment }}
+{% endif %}
+Исправьте данные и сохраните — точка снова уйдёт на проверку:
+
+{{ link }}
+
+Не согласны с решением? Напишите нам — разберёмся:
+Почта: {{ support_email }}
+Telegram: @{{ support_telegram }}
+
+Donseller

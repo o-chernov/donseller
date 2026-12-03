@@ -1,10 +1,12 @@
 {% extends "site/templates/account_layout.html" %}
 {% from "site/templates/icons.html" import icon %}
 {% from "seller_app/templates/trade_point_form.html" import trade_point_form %}
+{% from "seller_app/templates/rejection_notice.html" import rejection_block %}
 {% set page_title = "Изменить точку" %}
 
-{# Правка точки: та же форма, что при создании. Внизу — удаление точки
-   вместе с товарами, с окном подтверждения (popover, без JavaScript) #}
+{# Правка точки: та же форма, что при создании. Отклонённая точка — с причиной
+   отказа и контактами над формой. Внизу — удаление точки вместе с товарами,
+   с окном подтверждения (popover, без JavaScript) #}
 
 {% block scripts %}
   <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
@@ -13,6 +15,9 @@
 
 {% block section %}
   {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
+  {% if edit_form.moderation_status == "rejected" %}
+    {{ rejection_block(edit_form.rejection, "Точка не прошла проверку", "Исправьте данные ниже и сохраните — точка снова уйдёт на проверку.") }}
+  {% endif %}
   <div class="panel">
     {{ trade_point_form(
       point_path ~ "/edit", edit_form.values, edit_form.cities, choices, csrf_token, form_errors, field_errors,
