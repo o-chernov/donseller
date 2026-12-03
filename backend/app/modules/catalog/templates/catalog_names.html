@@ -1,0 +1,135 @@
+{# Названия значений каталога для людей: тип точки, способ оплаты, единица
+   цены, наличие, статус проверки, дни недели. Бэкенд хранит коды (StrEnum),
+   текст — здесь. Нужны кабинету продавца, позже админке и каталогу #}
+
+{% macro trade_point_kind_name(kind) -%}
+  {%- if kind == "store" -%}
+    Магазин
+  {%- elif kind == "market_stall" -%}
+    Место на рынке
+  {%- elif kind == "home_based" -%}
+    Без точки, из дома
+  {%- endif -%}
+{%- endmacro %}
+
+{# Пояснение к типу точки в форме #}
+{% macro trade_point_kind_hint(kind) -%}
+  {%- if kind == "store" -%}
+    Отдельное помещение или отдел в торговом центре
+  {%- elif kind == "market_stall" -%}
+    Павильон, контейнер или лоток на рынке
+  {%- elif kind == "home_based" -%}
+    Торгуете из дома — адрес можно не указывать
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro payment_method_name(method) -%}
+  {%- if method == "cash" -%}
+    наличные
+  {%- elif method == "card" -%}
+    карта
+  {%- elif method == "transfer" -%}
+    перевод
+  {%- endif -%}
+{%- endmacro %}
+
+{# Единица цены: «шт.», «кг». В цене штучного товара единицу не пишем #}
+{% macro price_unit_name(unit) -%}
+  {%- if unit == "piece" -%}
+    шт.
+  {%- elif unit == "set" -%}
+    компл.
+  {%- elif unit == "pair" -%}
+    пара
+  {%- elif unit == "pack" -%}
+    упак.
+  {%- elif unit == "meter" -%}
+    м
+  {%- elif unit == "square_meter" -%}
+    м²
+  {%- elif unit == "kilogram" -%}
+    кг
+  {%- elif unit == "hundred_grams" -%}
+    100 г
+  {%- elif unit == "liter" -%}
+    л
+  {%- elif unit == "bunch" -%}
+    пучок
+  {%- endif -%}
+{%- endmacro %}
+
+{# Цена с единицей: «12 500 ₽», «180 ₽/кг» #}
+{% macro price_with_unit(price, unit) -%}
+  {{ price | display_price }}{% if unit != "piece" %}/{{ price_unit_name(unit) }}{% endif %}
+{%- endmacro %}
+
+{% macro availability_name(availability) -%}
+  {%- if availability == "in_stock" -%}
+    В наличии
+  {%- elif availability == "out_of_stock" -%}
+    Нет в наличии
+  {%- endif -%}
+{%- endmacro %}
+
+{# Статус проверки: «точка одобрена», «товар одобрен» #}
+{% macro trade_point_moderation_name(status) -%}
+  {%- if status == "pending" -%}
+    На проверке
+  {%- elif status == "approved" -%}
+    Одобрена
+  {%- elif status == "rejected" -%}
+    Отклонена
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro product_moderation_name(status) -%}
+  {%- if status == "pending" -%}
+    На проверке
+  {%- elif status == "approved" -%}
+    Одобрен
+  {%- elif status == "rejected" -%}
+    Отклонён
+  {%- endif -%}
+{%- endmacro %}
+
+{# Значок статуса проверки #}
+{% macro moderation_badge(status, name) -%}
+  <span class="status-badge status-badge--{{ status }}">{{ name }}</span>
+{%- endmacro %}
+
+{% macro weekday_short_name(day) -%}
+  {%- if day == "mon" -%}
+    Пн
+  {%- elif day == "tue" -%}
+    Вт
+  {%- elif day == "wed" -%}
+    Ср
+  {%- elif day == "thu" -%}
+    Чт
+  {%- elif day == "fri" -%}
+    Пт
+  {%- elif day == "sat" -%}
+    Сб
+  {%- elif day == "sun" -%}
+    Вс
+  {%- endif -%}
+{%- endmacro %}
+
+{# «в понедельник», «во вторник» — для текста ошибки #}
+{% macro weekday_on(day) -%}
+  {%- if day == "mon" -%}
+    в понедельник
+  {%- elif day == "tue" -%}
+    во вторник
+  {%- elif day == "wed" -%}
+    в среду
+  {%- elif day == "thu" -%}
+    в четверг
+  {%- elif day == "fri" -%}
+    в пятницу
+  {%- elif day == "sat" -%}
+    в субботу
+  {%- elif day == "sun" -%}
+    в воскресенье
+  {%- endif -%}
+{%- endmacro %}

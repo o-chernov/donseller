@@ -1,0 +1,306 @@
+import math
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.identifiers import parse_uuid
+from app.core.text_input import clean_single_line, search_key
+from app.modules.catalog.domain.city import find_city_name
+from app.modules.catalog.domain.errors import ProductNotFound
+from app.modules.catalog.domain.moderation import ModerationStatus
+from app.modules.catalog.domain.opening_hours import WeeklyHours
+from app.modules.catalog.domain.product import (
+    Availability,
+    PriceUnit,
+    Product,
+    Visibility,
+    count_point_products,
+    delete_product,
+    find_point_product,
+    parse_availability,
+    parse_visibility,
+    set_availability,
+    set_visibility,
+)
+from app.modules.catalog.domain.product_category import CategoryOption, list_category_options
+from app.modules.catalog.domain.trade_point import (
+    PaymentMethod,
+    TradePointKind,
+    can_add_products,
+    can_open_trade_point,
+    count_seller_trade_points,
+    find_first_trade_point_id,
+    find_seller_trade_point,
+)
+from app.modules.tariffs.domain.tariff import find_seller_tariff
+
+# «Моя точка»: шапка точки, фильтр и товары, быстрые действия в строке товара
+# (есть / нет, скрыть / показать, удалить). Наружу — только неизменяемые
+# объекты страницы, сущности из базы из сервиса не выходят
+
+# Список товаров растёт порциями по 50: «Показать ещё 50»
+PRODUCTS_PORTION_SIZE = 50
+# Больше миллиона строк за раз не показываем: такое число в адресе —
+# опечатка или подбор, а базе слишком большой LIMIT не по силам
+MAX_SHOWN_PRODUCTS = 1_000_000
+SEARCH_MAX_LENGTH = 100
+
+
+# Фильтр списка товаров. Неизвестные значения из адреса — «все»
+@dataclass(frozen=True)
+class ProductFilters:
+    search: str = ""
+    category_id: uuid.UUID | None = None
+    availability: Availability | None = None
+    moderation_status: ModerationStatus | None = None
+    visibility: Visibility | None = None
+    shown: int = PRODUCTS_PORTION_SIZE
+
+    @property
+    def is_active(self) -> bool:
+        return any(
+            (
+                self.search,
+                self.category_id,
+                self.availability,
+                self.moderation_status,
+                self.visibility,
+            )
+        )
+
+    # Параметры адреса страницы с этим фильтром: для «Показать ещё» и возврата
+    # после быстрых действий. Пустые не пишем
+    def query_params(self, shown: int | None = None) -> dict[str, str]:
+        params: dict[str, str] = {}
+        if self.search:
+            params["q"] = self.search
+        if self.category_id is not None:
+            params["category"] = str(self.category_id)
+        if self.availability is not None:
+            params["availability"] = self.availability.value
+        if self.moderation_status is not None:
+            params["moderation"] = self.moderation_status.value
+        if self.visibility is not None:
+            params["visibility"] = self.visibility.value
+        shown_count = self.shown if shown is None else shown
+        if shown_count != PRODUCTS_PORTION_SIZE:
+            params["shown"] = str(shown_count)
+        return params
+
+
+# Сколько товаров показать: кратно 50 и не меньше 50. Не число — 50
+def normalize_shown(raw_shown: str | None) -> int:
+    try:
+        requested = int(raw_shown) if raw_shown else PRODUCTS_PORTION_SIZE
+    except ValueError:
+        return PRODUCTS_PORTION_SIZE
+    requested = min(max(requested, PRODUCTS_PORTION_SIZE), MAX_SHOWN_PRODUCTS)
+    return math.ceil(requested / PRODUCTS_PORTION_SIZE) * PRODUCTS_PORTION_SIZE
+
+
+def _enum_or_none[EnumType: StrEnum](enum_type: type[EnumType], raw_value: str | None) -> EnumType | None:
+    try:
+        return enum_type(raw_value) if raw_value else None
+    except ValueError:
+        return None
+
+
+def parse_filters(
+    *,
+    search: str | None,
+    category: str | None,
+    availability: str | None,
+    moderation: str | None,
+    visibility: str | None,
+    shown: str | None,
+) -> ProductFilters:
+    return ProductFilters(
+        search=clean_single_line(search or "")[:SEARCH_MAX_LENGTH],
+        category_id=parse_uuid(category),
+        availability=_enum_or_none(Availability, availability),
+        moderation_status=_enum_or_none(ModerationStatus, moderation),
+        visibility=_enum_or_none(Visibility, visibility),
+        shown=normalize_shown(shown),
+    )
+
+
+# Шапка точки
+@dataclass(frozen=True)
+class TradePointCard:
+    id: uuid.UUID
+    name: str
+    kind: TradePointKind
+    city_name: str
+    address: str | None
+    location_details: str | None
+    opening_hours: WeeklyHours
+    opening_hours_note: str | None
+    payment_methods: tuple[PaymentMethod, ...]
+    description: str | None
+    moderation_status: ModerationStatus
+    moderation_requested_at: datetime
+
+
+# Строка товара в списке
+@dataclass(frozen=True)
+class ProductRow:
+    id: uuid.UUID
+    name: str
+    category_name: str
+    brand: str | None
+    origin: str | None
+    price: Decimal
+    price_unit: PriceUnit
+    availability: Availability
+    is_hidden: bool
+    moderation_status: ModerationStatus
+
+
+@dataclass(frozen=True)
+class TradePointPage:
+    trade_point: TradePointCard
+    can_add_products: bool
+    # Можно ли открыть ещё одну точку — иначе у кнопки замок «Pro»
+    can_open_another_trade_point: bool
+    max_trade_points: int
+    products: tuple[ProductRow, ...]
+    # Есть ли товары дальше — тогда нужна кнопка «Показать ещё 50»
+    has_more: bool
+    # Всего товаров в точке, без фильтра
+    total_products: int
+    categories: tuple[CategoryOption, ...]
+    filters: ProductFilters
+
+
+# Главная точка продавца — первая открытая. С несколькими точками (Pro)
+# здесь появится список
+async def find_home_trade_point_id(session: AsyncSession, seller_id: uuid.UUID) -> uuid.UUID | None:
+    return await find_first_trade_point_id(session, seller_id)
+
+
+async def load_trade_point_page(
+    session: AsyncSession,
+    seller_id: uuid.UUID,
+    trade_point_id: uuid.UUID | None,
+    filters: ProductFilters,
+) -> TradePointPage:
+    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    categories = await list_category_options(session)
+    category_names = {category.id: category.name for category in categories}
+    tariff = await find_seller_tariff(session, seller_id)
+    open_count = await count_seller_trade_points(session, seller_id)
+
+    # Товары точки по фильтру, сначала новые; на один больше, чтобы понять,
+    # есть ли ещё
+    statement = select(Product).where(Product.trade_point_id == trade_point.id)
+    if filters.search:
+        statement = statement.where(
+            Product.search_key.contains(search_key(filters.search), autoescape=True)
+        )
+    if filters.category_id is not None:
+        statement = statement.where(Product.category_id == filters.category_id)
+    if filters.availability is not None:
+        statement = statement.where(Product.availability == filters.availability)
+    if filters.moderation_status is not None:
+        statement = statement.where(Product.moderation_status == filters.moderation_status)
+    if filters.visibility is not None:
+        statement = statement.where(Product.is_hidden == (filters.visibility == Visibility.HIDDEN))
+    products = list(
+        await session.scalars(
+            statement.order_by(Product.created_at.desc(), Product.id.desc()).limit(filters.shown + 1)
+        )
+    )
+
+    return TradePointPage(
+        trade_point=TradePointCard(
+            id=trade_point.id,
+            name=trade_point.name,
+            kind=trade_point.kind,
+            city_name=await find_city_name(session, trade_point.city_id) or "",
+            address=trade_point.address,
+            location_details=trade_point.location_details,
+            opening_hours=WeeklyHours.from_json(trade_point.opening_hours),
+            opening_hours_note=trade_point.opening_hours_note,
+            payment_methods=tuple(PaymentMethod(method) for method in trade_point.payment_methods),
+            description=trade_point.description,
+            moderation_status=trade_point.moderation_status,
+            moderation_requested_at=trade_point.moderation_requested_at,
+        ),
+        can_add_products=can_add_products(trade_point),
+        can_open_another_trade_point=can_open_trade_point(open_count, tariff.limits.max_trade_points),
+        max_trade_points=tariff.limits.max_trade_points,
+        products=tuple(
+            ProductRow(
+                id=product.id,
+                name=product.name,
+                category_name=category_names.get(product.category_id, ""),
+                brand=product.brand,
+                origin=product.origin,
+                price=product.price,
+                price_unit=product.price_unit,
+                availability=product.availability,
+                is_hidden=product.is_hidden,
+                moderation_status=product.moderation_status,
+            )
+            for product in products[: filters.shown]
+        ),
+        has_more=len(products) > filters.shown,
+        total_products=await count_point_products(session, trade_point.id),
+        categories=categories,
+        filters=filters,
+    )
+
+
+# Быстрые действия ставят переданное значение, а не «переключают»: двойной
+# клик ничего не ломает. Проверка не нужна — текст товара не меняется
+
+
+async def change_availability(
+    session: AsyncSession,
+    seller_id: uuid.UUID,
+    trade_point_id: uuid.UUID | None,
+    product_id: uuid.UUID | None,
+    raw_availability: str,
+) -> None:
+    availability = parse_availability(raw_availability)
+    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    product = await find_point_product(session, trade_point.id, product_id, for_update=True)
+    set_availability(product, availability)
+    await session.commit()
+
+
+async def change_visibility(
+    session: AsyncSession,
+    seller_id: uuid.UUID,
+    trade_point_id: uuid.UUID | None,
+    product_id: uuid.UUID | None,
+    raw_visibility: str,
+) -> None:
+    visibility = parse_visibility(raw_visibility)
+    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    product = await find_point_product(session, trade_point.id, product_id, for_update=True)
+    set_visibility(product, visibility)
+    await session.commit()
+
+
+# Удалить товар насовсем. Повторное удаление (двойной клик) ничего не делает.
+# Возвращает, был ли товар удалён этим вызовом
+async def delete_point_product(
+    session: AsyncSession,
+    seller_id: uuid.UUID,
+    trade_point_id: uuid.UUID | None,
+    product_id: uuid.UUID | None,
+) -> bool:
+    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    try:
+        product = await find_point_product(session, trade_point.id, product_id, for_update=True)
+    except ProductNotFound:
+        return False
+    await delete_product(session, product)
+    await session.commit()
+    return True

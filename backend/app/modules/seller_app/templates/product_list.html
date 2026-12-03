@@ -1,0 +1,156 @@
+{% from "site/templates/icons.html" import icon %}
+{% from "catalog/templates/catalog_names.html" import price_with_unit, availability_name, product_moderation_name, moderation_badge %}
+
+{# Товары точки: фильтр, строки с быстрыми действиями, окно удаления.
+   Быстрые действия — обычные формы: без JavaScript страница перезагружается
+   и возвращается к строке. toggle-form.js делает «есть / нет»
+   и «скрыть / показать» без перезагрузки: заменяет строку свежей с сервера.
+   В каждой форме — скрытые поля фильтра: после действия список тот же.
+   page — TradePointPage из сервиса #}
+
+{# Скрытые поля фильтра для форм действий #}
+{% macro filter_fields(filters) -%}
+  {%- for name, value in filters.query_params().items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}" />
+  {%- endfor %}
+{%- endmacro %}
+
+{# Фильтр — обычная GET-форма: адрес с фильтром можно сохранить в закладки.
+   filter-auto-submit.js применяет выбор в списке сразу #}
+{% macro product_filters(page) -%}
+  {%- set filters = page.filters %}
+  <form class="product-filters" method="get" action="/account/points/{{ page.trade_point.id }}" role="search" data-auto-submit>
+    <input class="form-field__input product-filters__search" type="search" name="q" value="{{ filters.search }}" maxlength="100" placeholder="Поиск по названию" aria-label="Поиск по названию" />
+    <select class="form-field__input" name="category" aria-label="Категория">
+      <option value="">Все категории</option>
+      {% for category in page.categories %}
+        <option value="{{ category.id }}"{% if filters.category_id == category.id %} selected{% endif %}>{{ category.name }}</option>
+      {% endfor %}
+    </select>
+    <select class="form-field__input" name="availability" aria-label="Наличие">
+      <option value="">Наличие: все</option>
+      {% for availability in ["in_stock", "out_of_stock"] %}
+        <option value="{{ availability }}"{% if filters.availability == availability %} selected{% endif %}>{{ availability_name(availability) }}</option>
+      {% endfor %}
+    </select>
+    <select class="form-field__input" name="moderation" aria-label="Проверка">
+      <option value="">Проверка: все</option>
+      <option value="pending"{% if filters.moderation_status == "pending" %} selected{% endif %}>На проверке</option>
+      <option value="approved"{% if filters.moderation_status == "approved" %} selected{% endif %}>Одобренные</option>
+      <option value="rejected"{% if filters.moderation_status == "rejected" %} selected{% endif %}>Отклонённые</option>
+    </select>
+    <select class="form-field__input" name="visibility" aria-label="Видимость">
+      <option value="">Видимость: все</option>
+      <option value="shown"{% if filters.visibility == "shown" %} selected{% endif %}>Показанные</option>
+      <option value="hidden"{% if filters.visibility == "hidden" %} selected{% endif %}>Скрытые</option>
+    </select>
+    <div class="product-filters__actions">
+      <button class="button button--secondary button--small" type="submit">{{ icon("search") }}Найти</button>
+      {% if filters.is_active %}
+        <a class="product-filters__reset" href="/account/points/{{ page.trade_point.id }}">Сбросить</a>
+      {% endif %}
+    </div>
+  </form>
+{%- endmacro %}
+
+{# Окно удаления: сначала варианты мягче — «Нет в наличии» и «Скрыть»
+   (только те, что ещё не стоят), затем «Удалить насовсем». popover —
+   без JavaScript #}
+{% macro delete_dialog(page, product, csrf_token) -%}
+  {%- set product_path = "/account/points/" ~ page.trade_point.id ~ "/products/" ~ product.id %}
+  <div class="dialog" id="delete-{{ product.id }}" popover role="dialog" aria-labelledby="delete-title-{{ product.id }}">
+    <div class="dialog__form">
+      <h2 class="dialog__title" id="delete-title-{{ product.id }}">Удалить «{{ product.name }}» насовсем?</h2>
+      {% if product.availability == "in_stock" or not product.is_hidden %}
+        <p class="dialog__text">Вместо этого можно:</p>
+        <div class="dialog__choices">
+          {% if product.availability == "in_stock" %}
+            <form class="dialog__choice" method="post" action="{{ product_path }}/availability">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              {{ filter_fields(page.filters) }}
+              <input type="hidden" name="value" value="out_of_stock" />
+              <button class="button button--secondary button--full-width" type="submit">Отметить «Нет в наличии»</button>
+              <p class="dialog__hint">Товар останется в каталоге: покупатели увидят его и другие ваши товары.</p>
+            </form>
+          {% endif %}
+          {% if not product.is_hidden %}
+            <form class="dialog__choice" method="post" action="{{ product_path }}/visibility">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              {{ filter_fields(page.filters) }}
+              <input type="hidden" name="value" value="hidden" />
+              <button class="button button--secondary button--full-width" type="submit">{{ icon("eye-off") }}Скрыть</button>
+              <p class="dialog__hint">Товар увидите только вы и администраторы. Вернуть можно в любой момент.</p>
+            </form>
+          {% endif %}
+        </div>
+      {% endif %}
+      <form class="dialog__actions" method="post" action="{{ product_path }}/delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        {{ filter_fields(page.filters) }}
+        <button class="button button--danger" type="submit">Удалить насовсем</button>
+        <button class="button button--secondary" type="button" popovertarget="delete-{{ product.id }}" popovertargetaction="hide">Отмена</button>
+      </form>
+    </div>
+  </div>
+{%- endmacro %}
+
+{# Строка товара. id — для toggle-form.js (замена строки), row-N —
+   якорь для «Показать ещё» #}
+{% macro product_row(page, product, number, csrf_token) -%}
+  {%- set product_path = "/account/points/" ~ page.trade_point.id ~ "/products/" ~ product.id %}
+  <li class="product-row{% if product.is_hidden %} product-row--hidden{% endif %}{% if product.availability == 'out_of_stock' %} product-row--out-of-stock{% endif %}" id="product-{{ product.id }}">
+    <div class="product-row__main">
+      <a class="product-row__name" id="row-{{ number }}" href="{{ product_path }}/edit">{{ product.name }}</a>
+      <p class="product-row__meta">{{ product.category_name }}{% if product.brand %} · {{ product.brand }}{% endif %}{% if product.origin %} · {{ product.origin }}{% endif %}</p>
+    </div>
+    <p class="product-row__price">{{ price_with_unit(product.price, product.price_unit) }}</p>
+    <div class="product-row__badges">
+      {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
+      {% if product.is_hidden %}<span class="status-badge status-badge--hidden">Скрыт</span>{% endif %}
+    </div>
+    <div class="product-row__actions">
+      <form class="inline-action" method="post" action="{{ product_path }}/availability" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        {{ filter_fields(page.filters) }}
+        {% if product.availability == "in_stock" %}
+          <input type="hidden" name="value" value="out_of_stock" />
+          <button class="availability-toggle availability-toggle--in-stock" type="submit" aria-label="В наличии. Отметить «Нет в наличии»">В наличии</button>
+        {% else %}
+          <input type="hidden" name="value" value="in_stock" />
+          <button class="availability-toggle availability-toggle--out-of-stock" type="submit" aria-label="Нет в наличии. Вернуть в наличие">Нет в наличии</button>
+        {% endif %}
+      </form>
+      <form class="inline-action" method="post" action="{{ product_path }}/visibility" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        {{ filter_fields(page.filters) }}
+        {% if product.is_hidden %}
+          <input type="hidden" name="value" value="shown" />
+          <button class="row-action" type="submit">{{ icon("eye") }}<span>Показать</span></button>
+        {% else %}
+          <input type="hidden" name="value" value="hidden" />
+          <button class="row-action" type="submit">{{ icon("eye-off") }}<span>Скрыть</span></button>
+        {% endif %}
+      </form>
+      <a class="row-action" href="{{ product_path }}/edit">{{ icon("pencil") }}<span>Изменить</span></a>
+      <button class="row-action row-action--danger" type="button" popovertarget="delete-{{ product.id }}">{{ icon("trash") }}<span>Удалить</span></button>
+      {{ delete_dialog(page, product, csrf_token) }}
+    </div>
+  </li>
+{%- endmacro %}
+
+{% macro product_list(page, portion_size, csrf_token) -%}
+  {% if page.products %}
+    <ul class="product-list">
+      {% for product in page.products %}
+        {{ product_row(page, product, loop.index, csrf_token) }}
+      {% endfor %}
+    </ul>
+    {% if page.has_more %}
+      <a class="button button--secondary products-more" href="/account/points/{{ page.trade_point.id }}?{{ page.filters.query_params(page.filters.shown + portion_size) | urlencode }}#row-{{ page.filters.shown + 1 }}">Показать ещё {{ portion_size }}</a>
+    {% endif %}
+  {% elif page.filters.is_active %}
+    <p class="panel products-empty">Ничего не нашлось. <a href="/account/points/{{ page.trade_point.id }}">Сбросить фильтр</a></p>
+  {% else %}
+    <p class="panel products-empty">Пока нет товаров. Добавьте первый — после проверки его увидят покупатели.</p>
+  {% endif %}
+{%- endmacro %}

@@ -1,0 +1,48 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import error_text, plural %}
+{% from "seller_app/templates/trade_point_form.html" import trade_point_form %}
+{% set page_title = "Новая точка" %}
+
+{# Новая точка: форма или объяснение, почему открыть её нельзя —
+   email не подтверждён или достигнут предел тарифа. Правило одно
+   (seller_app/domain/trade_point_opening.py), сервер проверяет его
+   и при сохранении #}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
+{% endblock %}
+
+{% block section %}
+  {% if state.block == "email_not_confirmed" %}
+    <div class="panel empty-state">
+      <span class="empty-state__icon">{{ icon("lock") }}</span>
+      <h2 class="empty-state__title">Сначала подтвердите email</h2>
+      <p class="empty-state__text">Мы отправили письмо со ссылкой на {{ current_user.email }}. После подтверждения можно открыть точку.</p>
+    </div>
+  {% elif state.block == "limit_reached" %}
+    <div class="panel empty-state">
+      <span class="empty-state__icon">{{ icon("lock") }}</span>
+      <h2 class="empty-state__title">Ещё точки — в тарифе Pro</h2>
+      <p class="empty-state__text">На вашем тарифе можно открыть {{ state.max_trade_points }} {{ plural(state.max_trade_points, "точку", "точки", "точек") }}. Тариф Pro с несколькими точками появится позже.</p>
+      <a class="button button--secondary" href="/account/points">Моя точка</a>
+    </div>
+  {% else %}
+    <div class="panel">
+      {{ trade_point_form(
+        "/account/points/new", values, cities, choices, csrf_token, form_errors, field_errors,
+        "Отправить на проверку",
+        "Точку проверит модератор. После одобрения можно добавлять товары.",
+        "/account/points",
+      ) }}
+    </div>
+  {% endif %}
+  {# Ошибка «предел тарифа» или «email» при сохранении — над формой нет
+     полей, поэтому показываем её здесь же #}
+  {% if state.block and form_errors %}
+    {% for error in form_errors %}
+      <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+    {% endfor %}
+  {% endif %}
+{% endblock %}

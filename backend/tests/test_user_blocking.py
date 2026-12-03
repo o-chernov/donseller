@@ -165,7 +165,26 @@ def test_unblock_restores_access(client: TestClient) -> None:
     assert [row["action"] for row in actions] == ["blocked", "unblocked"]
     log_out(client)
     log_in(client, email=SELLER_EMAIL)
-    assert client.get("/account", follow_redirects=False).status_code == 200
+    # Разделы снова открыты: главная продавца ведёт в «Мою точку»,
+    # а не на страницу блокировки
+    assert client.get("/account", follow_redirects=False).headers["location"] == "/account/points"
+    assert client.get("/account/points", follow_redirects=False).status_code == 200
+
+
+# Кривой id в адресе — «Пользователь не найден» над списком, а не JSON 422
+# с введённым значением (principles.md: из 422 вырезается input)
+def test_wrong_id_in_address_shows_user_not_found(client: TestClient) -> None:
+    _seller_and_admin(client)
+
+    blocked = _block(client, "not-a-uuid-zz")
+    unblocked = _unblock(client, "not-a-uuid-zz")
+
+    for response in (blocked, unblocked):
+        assert response.status_code == 404
+        assert response.headers["content-type"].startswith("text/html")
+        assert "Пользователь не найден" in response.text
+        assert "not-a-uuid-zz" not in response.text
+    assert _status() == "active"
 
 
 def test_users_section_is_only_for_admin(client: TestClient) -> None:

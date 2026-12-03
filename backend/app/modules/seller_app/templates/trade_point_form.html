@@ -1,0 +1,95 @@
+{% from "site/templates/messages.html" import form_error_notices, field_error, invalid_attributes %}
+{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_kind_hint, payment_method_name %}
+{% from "seller_app/templates/opening_hours.html" import opening_hours_fields %}
+
+{# Форма точки — одна для создания и правки. При ошибке введённое
+   возвращается в форму, ошибки — под полями. Без JavaScript всё работает;
+   trade-point-kind.js делает адрес обязательным для магазина и рынка,
+   opening-hours.js помогает с часами работы.
+   choices — варианты выбора из seller_app/form_input.py #}
+{% macro trade_point_form(action, values, cities, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href) -%}
+  <form class="form form--flush" method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    {{ form_error_notices(form_errors) }}
+
+    <div class="form-field">
+      <label class="form-field__label" for="name">Название</label>
+      <input class="form-field__input" id="name" name="name" type="text" minlength="2" maxlength="80" required value="{{ values.name }}" aria-describedby="name-hint{% if field_errors.name %} name-error{% endif %}"{% if field_errors.name %} aria-invalid="true"{% endif %} />
+      <p class="form-field__hint" id="name-hint">Как вас узнают покупатели: «Сантехника у Сергея», «Обувь на Мытном»</p>
+      {{ field_error(field_errors, "name") }}
+    </div>
+
+    <fieldset class="option-choice"{% if field_errors.kind %} aria-describedby="kind-error"{% endif %}>
+      <legend class="form-field__label">Тип точки</legend>
+      <div class="option-choice__options">
+        {% for kind in choices.trade_point_kinds %}
+          <label class="option-card">
+            <input class="option-card__input" type="radio" name="kind" value="{{ kind }}" required{% if values.kind == kind %} checked{% endif %} />
+            <span class="option-card__title">{{ trade_point_kind_name(kind) }}</span>
+            <span class="option-card__description">{{ trade_point_kind_hint(kind) }}</span>
+          </label>
+        {% endfor %}
+      </div>
+      {{ field_error(field_errors, "kind") }}
+    </fieldset>
+
+    <div class="form-row">
+      <div class="form-field">
+        <label class="form-field__label" for="city_id">Город</label>
+        <select class="form-field__input" id="city_id" name="city_id" required{{ invalid_attributes(field_errors, "city_id") }}>
+          <option value=""{% if not values.city_id %} selected{% endif %} disabled>Выберите город</option>
+          {% for city in cities %}
+            <option value="{{ city.id }}"{% if values.city_id == city.id | string %} selected{% endif %}>{{ city.name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(field_errors, "city_id") }}
+      </div>
+      {# Адрес обязателен, кроме «без точки, из дома»: правило проверяет сервер,
+         скрипт только подсказывает заранее #}
+      <div class="form-field form-row__wide" data-address-field data-optional-for-kinds="{{ choices.kinds_with_optional_address | join(' ') }}">
+        <label class="form-field__label" for="address">Адрес <span class="form-field__optional" data-address-optional>(без точки — необязательно)</span></label>
+        <input class="form-field__input" id="address" name="address" type="text" maxlength="200" value="{{ values.address }}" aria-describedby="address-hint{% if field_errors.address %} address-error{% endif %}"{% if field_errors.address %} aria-invalid="true"{% endif %} />
+        <p class="form-field__hint" id="address-hint">Улица и дом или название рынка. Торгуете из дома — можно указать только район</p>
+        {{ field_error(field_errors, "address") }}
+      </div>
+    </div>
+
+    <div class="form-field">
+      <label class="form-field__label" for="location_details">Место или ориентир <span class="form-field__optional">(необязательно)</span></label>
+      <input class="form-field__input" id="location_details" name="location_details" type="text" maxlength="100" value="{{ values.location_details }}" placeholder="ряд 3, место 15 · 2 этаж, павильон 12"{{ invalid_attributes(field_errors, "location_details") }} />
+      {{ field_error(field_errors, "location_details") }}
+    </div>
+
+    {{ opening_hours_fields(values.opening_hours, choices.weekdays, field_errors) }}
+
+    <div class="form-field">
+      <label class="form-field__label" for="opening_hours_note">Примечание к времени работы <span class="form-field__optional">(необязательно)</span></label>
+      <input class="form-field__input" id="opening_hours_note" name="opening_hours_note" type="text" maxlength="200" value="{{ values.opening_hours_note }}" placeholder="в праздники до 15:00"{{ invalid_attributes(field_errors, "opening_hours_note") }} />
+      {{ field_error(field_errors, "opening_hours_note") }}
+    </div>
+
+    <fieldset class="checkbox-group"{% if field_errors.payment_methods %} aria-describedby="payment_methods-error"{% endif %}>
+      <legend class="form-field__label">Способы оплаты <span class="form-field__optional">(необязательно)</span></legend>
+      <div class="checkbox-group__options">
+        {% for method in choices.payment_methods %}
+          <label class="checkbox-option">
+            <input type="checkbox" name="payment_methods" value="{{ method }}"{% if method in values.payment_methods %} checked{% endif %} />
+            {{ payment_method_name(method) }}
+          </label>
+        {% endfor %}
+      </div>
+      {{ field_error(field_errors, "payment_methods") }}
+    </fieldset>
+
+    <div class="form-field">
+      <label class="form-field__label" for="description">Описание <span class="form-field__optional">(необязательно)</span></label>
+      <textarea class="form-field__input form-field__textarea" id="description" name="description" maxlength="1000" rows="4" aria-describedby="description-hint{% if field_errors.description %} description-error{% endif %}"{% if field_errors.description %} aria-invalid="true"{% endif %}>{{ values.description }}</textarea>
+      <p class="form-field__hint" id="description-hint">Что продаёте, чем отличаетесь — до 1000 символов</p>
+      {{ field_error(field_errors, "description") }}
+    </div>
+
+    <p class="form__note">{{ note }}</p>
+    <button class="button button--primary button--full-width" type="submit">{{ submit_label }}</button>
+    <a class="form__cancel" href="{{ cancel_href }}">Отмена</a>
+  </form>
+{%- endmacro %}

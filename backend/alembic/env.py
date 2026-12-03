@@ -15,6 +15,10 @@ import app.modules.auth.domain.password_reset_token
 import app.modules.auth.domain.personal_data_consent
 import app.modules.auth.domain.user
 import app.modules.auth.domain.user_session
+import app.modules.catalog.domain.city
+import app.modules.catalog.domain.product
+import app.modules.catalog.domain.product_category
+import app.modules.catalog.domain.trade_point
 import app.modules.management_app.domain.user_block
 from app.core.database import Base
 from app.core.settings import settings

@@ -1,0 +1,65 @@
+{% from "site/templates/messages.html" import field_error %}
+{% from "catalog/templates/catalog_names.html" import weekday_short_name %}
+
+{# Время работы точки: поля формы по дням недели и показ в шапке точки.
+   Время местное, как на часах у прилавка #}
+
+{# Интервал: «08:00–17:00». Закрытие в 00:00 — «24:00»,
+   00:00–00:00 — «круглосуточно» #}
+{% macro interval_text(interval) -%}
+  {%- if interval.is_round_the_clock -%}
+    круглосуточно
+  {%- else -%}
+    {{ interval.opens.strftime("%H:%M") }}–{{ "24:00" if interval.closes.hour == 0 and interval.closes.minute == 0 else interval.closes.strftime("%H:%M") }}
+  {%- endif -%}
+{%- endmacro %}
+
+{# Один день: интервалы через запятую или «выходной» #}
+{% macro day_text(intervals) -%}
+  {%- if intervals -%}
+    {%- for interval in intervals -%}
+      {{ interval_text(interval) }}{% if not loop.last %}, {% endif %}
+    {%- endfor -%}
+  {%- else -%}
+    выходной
+  {%- endif -%}
+{%- endmacro %}
+
+{# Неделя списком: день и время, сегодняшний день выделен #}
+{% macro week_list(hours, weekdays, today) -%}
+  <dl class="hours-list">
+    {% for weekday in weekdays %}
+      <div class="hours-list__row{% if weekday == today %} hours-list__row--today{% endif %}">
+        <dt>{{ weekday_short_name(weekday) }}</dt>
+        <dd>{{ day_text(hours.for_weekday(weekday)) }}</dd>
+      </div>
+    {% endfor %}
+  </dl>
+{%- endmacro %}
+
+{# Поля формы: по строке на день — «выходной», «с», «до». Без JavaScript
+   поля работают как обычно; скрипт opening-hours.js выключает время
+   у выходных и показывает кнопку «Как в понедельник» #}
+{% macro opening_hours_fields(days, weekdays, field_errors) -%}
+  <fieldset class="hours-fieldset"{% if field_errors.opening_hours %} aria-describedby="opening_hours-error"{% endif %}>
+    <legend class="form-field__label">Время работы</legend>
+    <div class="hours-grid" data-opening-hours>
+      {% for weekday in weekdays %}
+        {% set day = days[loop.index0] %}
+        <div class="hours-grid__day" data-day>
+          <span class="hours-grid__name">{{ weekday_short_name(weekday) }}</span>
+          <label class="hours-grid__closed">
+            <input type="checkbox" name="hours_{{ weekday }}_closed" value="yes"{% if day.is_closed %} checked{% endif %} data-day-closed />
+            выходной
+          </label>
+          <input class="form-field__input hours-grid__time" type="time" name="hours_{{ weekday }}_opens" value="{{ day.opens }}" aria-label="{{ weekday_short_name(weekday) }}, с" data-day-opens />
+          <span class="hours-grid__dash" aria-hidden="true">—</span>
+          <input class="form-field__input hours-grid__time" type="time" name="hours_{{ weekday }}_closes" value="{{ day.closes }}" aria-label="{{ weekday_short_name(weekday) }}, до" data-day-closes />
+        </div>
+      {% endfor %}
+    </div>
+    <button class="button-link hours-fieldset__copy" type="button" data-copy-monday hidden>Как в понедельник — на вторник–пятницу</button>
+    <p class="form-field__hint">Работаете до полуночи — укажите «до 00:00». Круглосуточно — с 00:00 до 00:00.</p>
+    {{ field_error(field_errors, "opening_hours") }}
+  </fieldset>
+{%- endmacro %}

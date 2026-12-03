@@ -1,0 +1,86 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import error_text, plural %}
+{% from "seller_app/templates/trade_point_header.html" import trade_point_header %}
+{% from "seller_app/templates/product_list.html" import product_filters, product_list %}
+{% set page_title = "Моя точка" %}
+
+{# «Моя точка» (вариант А): сверху шапка точки, ниже фильтр и товары.
+   Каждая часть — свой шаблон в seller_app/templates: её можно заменить
+   JS-компонентом, не трогая остальные. page — TradePointPage из сервиса #}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/toggle-form.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/filter-auto-submit.js') }}" defer></script>
+{% endblock %}
+
+{% block notices %}
+  {{ super() }}
+  {% if notice == "trade_point_created" %}
+    <p class="notice notice--success" role="status">Точка создана и отправлена на проверку.</p>
+  {% elif notice == "trade_point_saved" %}
+    <p class="notice notice--success" role="status">Изменения сохранены.</p>
+  {% elif notice == "trade_point_resubmitted" %}
+    <p class="notice notice--success" role="status">Изменения сохранены и отправлены на проверку.</p>
+  {% elif notice == "product_created" %}
+    <p class="notice notice--success" role="status">Товар добавлен и отправлен на проверку.</p>
+  {% elif notice == "product_saved" %}
+    <p class="notice notice--success" role="status">Изменения товара сохранены.</p>
+  {% elif notice == "product_resubmitted" %}
+    <p class="notice notice--success" role="status">Изменения товара отправлены на проверку. До одобрения покупатели его не видят.</p>
+  {% elif notice == "product_deleted" %}
+    <p class="notice notice--success" role="status">Товар удалён.</p>
+  {% endif %}
+  {% for error in form_errors + (field_errors.values() | list) %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  {% set card = page.trade_point %}
+
+  {# Ещё одна точка: в пределах тарифа — ссылка, иначе замок «Pro» и окно
+     с объяснением (popover, без JavaScript) #}
+  <div class="section-toolbar">
+    {% if page.can_open_another_trade_point %}
+      <a class="button button--secondary button--small" href="/account/points/new">{{ icon("plus") }}Ещё точка</a>
+    {% else %}
+      <button class="button button--secondary button--small" type="button" popovertarget="pro-dialog">{{ icon("lock") }}Ещё точка <span class="pro-badge">Pro</span></button>
+      <div class="dialog" id="pro-dialog" popover role="dialog" aria-labelledby="pro-dialog-title">
+        <div class="dialog__form">
+          <h2 class="dialog__title" id="pro-dialog-title">Ещё точки — в тарифе Pro</h2>
+          <p class="dialog__text">На вашем тарифе можно открыть {{ page.max_trade_points }} {{ plural(page.max_trade_points, "точку", "точки", "точек") }}. Тариф Pro с несколькими точками появится позже.</p>
+          <div class="dialog__actions">
+            <button class="button button--secondary" type="button" popovertarget="pro-dialog" popovertargetaction="hide">Понятно</button>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if card.moderation_status == "pending" %}
+    <p class="notice notice--warning">Точка на проверке с {{ card.moderation_requested_at | display_datetime }}. Покупатели её пока не видят.{% if not page.can_add_products %} Товары можно будет добавить после одобрения.{% endif %}</p>
+  {% elif card.moderation_status == "rejected" %}
+    <p class="notice notice--error">Точка не прошла проверку. Исправьте данные и сохраните — она снова уйдёт на проверку.</p>
+  {% endif %}
+
+  {{ trade_point_header(card, weekdays, today) }}
+
+  <section class="products-section" aria-labelledby="products-title">
+    <div class="products-section__head">
+      <h2 class="products-section__title" id="products-title">Товары <span class="products-section__count">{{ page.total_products }}</span></h2>
+      {% if page.can_add_products %}
+        <a class="button button--primary button--small" href="/account/points/{{ card.id }}/products/new">{{ icon("plus") }}Добавить товар</a>
+      {% endif %}
+    </div>
+    {% if not page.can_add_products %}
+      <p class="locked-state">{{ icon("lock") }}<span>Добавлять товары можно после одобрения точки.</span></p>
+    {% endif %}
+    {% if page.total_products %}
+      {{ product_filters(page) }}
+    {% endif %}
+    {% if page.total_products or page.can_add_products %}
+      {{ product_list(page, portion_size, csrf_token) }}
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% from "site/templates/icons.html" import icon %}
+{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_moderation_name, moderation_badge, payment_method_name %}
+{% from "seller_app/templates/opening_hours.html" import day_text, week_list %}
+
+{# Шапка точки: название, тип, статус проверки, адрес, время работы сегодня
+   и по дням, оплата, описание. «Часы по дням» и «Описание» раскрываются
+   элементом details — без JavaScript. card — TradePointCard из сервиса,
+   today — сегодняшний день недели по Москве #}
+{% macro trade_point_header(card, weekdays, today) -%}
+  <section class="panel trade-point-card" aria-labelledby="trade-point-name">
+    <div class="trade-point-card__head">
+      <h2 class="trade-point-card__name" id="trade-point-name">{{ card.name }}</h2>
+      {{ moderation_badge(card.moderation_status, trade_point_moderation_name(card.moderation_status)) }}
+    </div>
+    <p class="trade-point-card__line">
+      {{ icon("map-pin") }}
+      <span>
+        {{ trade_point_kind_name(card.kind) }} · {{ card.city_name }}{% if card.address %}, {{ card.address }}{% endif %}{% if card.location_details %} · {{ card.location_details }}{% endif %}
+      </span>
+    </p>
+    <p class="trade-point-card__line">
+      {{ icon("clock") }}
+      <span>
+        Сегодня: {{ day_text(card.opening_hours.for_weekday(today)) }}{% if card.payment_methods %} · Оплата: {% for method in card.payment_methods %}{{ payment_method_name(method) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+      </span>
+    </p>
+    <details class="trade-point-card__details">
+      <summary>Часы по дням</summary>
+      {{ week_list(card.opening_hours, weekdays, today) }}
+      {% if card.opening_hours_note %}
+        <p class="trade-point-card__note">{{ card.opening_hours_note }}</p>
+      {% endif %}
+    </details>
+    {% if card.description %}
+      <details class="trade-point-card__details">
+        <summary>Описание</summary>
+        <p class="trade-point-card__description">{{ card.description }}</p>
+      </details>
+    {% endif %}
+    <div class="trade-point-card__actions">
+      <a class="button button--secondary button--small" href="/account/points/{{ card.id }}/edit">{{ icon("pencil") }}Изменить</a>
+    </div>
+  </section>
+{%- endmacro %}

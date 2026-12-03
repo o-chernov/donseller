@@ -1,5 +1,6 @@
 import asyncio
 import os
+import uuid
 from collections.abc import Iterator
 from html.parser import HTMLParser
 from typing import Any, NamedTuple
@@ -50,7 +51,10 @@ from app.modules.auth.subscribers import (  # noqa: E402
 )
 from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
+# Справочники (регионы, города, категории) заполняет миграция — их не очищаем
 APPLICATION_TABLES = (
+    "products",
+    "trade_points",
     "outbox_events",
     "password_change_requests",
     "password_reset_tokens",
@@ -226,6 +230,102 @@ def sign_in_as(client: TestClient, role: str, email: str = "ivan@example.com") -
     register(client, email=email, role="seller" if role == "admin" else role)
     if role == "admin":
         make_admin(email)
+
+
+def confirm_email(email: str = "ivan@example.com") -> None:
+    query("UPDATE users SET is_email_verified = true WHERE email = :email", email=email)
+
+
+# Id из справочников, которые заполняет миграция
+def city_id(name: str = "Донецк") -> str:
+    return str(query("SELECT id FROM cities WHERE name = :name", name=name)[0]["id"])
+
+
+def category_id(name: str = "Сантехника") -> str:
+    return str(query("SELECT id FROM product_categories WHERE name = :name", name=name)[0]["id"])
+
+
+WEEKDAY_CODES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+# Форма точки: магазин в Донецке, пн–сб 08:00–17:00, воскресенье выходной
+def trade_point_form(**overrides: object) -> dict[str, object]:
+    form: dict[str, object] = {
+        "name": "Сантехника у Сергея",
+        "kind": "store",
+        "city_id": city_id(),
+        "address": "ул. Артёма, 1",
+        "location_details": "",
+        "opening_hours_note": "",
+        "payment_methods": ["cash", "card"],
+        "description": "",
+    }
+    for weekday in WEEKDAY_CODES:
+        if weekday == "sun":
+            form[f"hours_{weekday}_closed"] = "yes"
+        else:
+            form[f"hours_{weekday}_opens"] = "08:00"
+            form[f"hours_{weekday}_closes"] = "17:00"
+    form.update(overrides)
+    return form
+
+
+def create_trade_point(client: TestClient, **overrides: object):
+    form = trade_point_form(**overrides)
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    return client.post("/account/points/new", data=form, follow_redirects=False)
+
+
+# Id точки из редиректа после создания: /account/points/<id>?notice=…
+def trade_point_id_from(response) -> str:
+    return response.headers["location"].split("?")[0].rsplit("/", 1)[1]
+
+
+def set_trade_point_status(trade_point_id: str, status: str) -> None:
+    query(
+        "UPDATE trade_points SET moderation_status = :status WHERE id = :id",
+        status=status,
+        id=uuid.UUID(trade_point_id),
+    )
+
+
+# Продавец с подтверждённым email и одобренной точкой. Возвращает id точки.
+# Одобряет пока запрос в базе: админки модерации ещё нет
+def seller_with_approved_trade_point(client: TestClient, email: str = "ivan@example.com") -> str:
+    register(client, email=email)
+    confirm_email(email)
+    trade_point_id = trade_point_id_from(create_trade_point(client))
+    set_trade_point_status(trade_point_id, "approved")
+    return trade_point_id
+
+
+# Форма товара: унитаз за 12 500 ₽ за штуку, в наличии
+def product_form(**overrides: object) -> dict[str, object]:
+    form: dict[str, object] = {
+        "name": "Унитаз-компакт Cersanit Parva",
+        "category_id": category_id(),
+        "price": "12 500",
+        "price_unit": "piece",
+        "availability": "in_stock",
+        "brand": "Cersanit",
+        "origin": "Польша",
+        "description": "",
+    }
+    form.update(overrides)
+    return form
+
+
+def add_product(client: TestClient, trade_point_id: str, **overrides: object):
+    form = product_form(**overrides)
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    return client.post(
+        f"/account/points/{trade_point_id}/products/new", data=form, follow_redirects=False
+    )
+
+
+# Id товара из редиректа после добавления: …#product-<id>
+def product_id_from(response) -> str:
+    return response.headers["location"].rsplit("#product-", 1)[1]
 
 
 # Письмо, которое подписчик отправил бы через SMTP

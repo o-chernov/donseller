@@ -23,6 +23,15 @@ from app.modules.management_app.features.blocked_notice.pages import (
     router as blocked_notice_router,
 )
 from app.modules.management_app.features.users.pages import router as users_router
+from app.modules.seller_app.features.add_product.pages import router as add_product_router
+from app.modules.seller_app.features.create_trade_point.pages import (
+    router as create_trade_point_router,
+)
+from app.modules.seller_app.features.edit_product.pages import router as edit_product_router
+from app.modules.seller_app.features.edit_trade_point.pages import (
+    router as edit_trade_point_router,
+)
+from app.modules.seller_app.features.my_trade_point.pages import router as my_trade_point_router
 from app.modules.site.features.account.pages import router as account_router
 from app.modules.site.features.home.pages import router as home_router
 from app.modules.site.features.privacy.pages import router as privacy_router
@@ -65,6 +74,13 @@ app.include_router(account_router)
 app.include_router(change_password_router)
 app.include_router(users_router)
 app.include_router(blocked_notice_router)
+# «Моя точка» продавца. /account/points/new — раньше страницы точки
+# /account/points/{trade_point_id}: иначе «new» приняли бы за id точки
+app.include_router(create_trade_point_router)
+app.include_router(my_trade_point_router)
+app.include_router(edit_trade_point_router)
+app.include_router(add_product_router)
+app.include_router(edit_product_router)
 app.include_router(privacy_router)
 app.mount("/static", StaticFiles(directory=SITE_STATIC_DIR), name="static")
 

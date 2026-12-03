@@ -8,7 +8,15 @@ from conftest import find_input, has_post_form, parse_page, register, sign_in_as
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
 
 # Все разделы кабинета из всех модулей
-ACCOUNT_PATHS = ("/account", "/account/messages", "/account/settings", "/account/users")
+ACCOUNT_PATHS = (
+    "/account",
+    "/account/points",
+    "/account/messages",
+    "/account/settings",
+    "/account/users",
+)
+# Главная кабинета, которую рисует другой модуль: /account ведёт туда
+HOME_REDIRECT_BY_ROLE = {"seller": "/account/points", "admin": "/account/users"}
 
 
 def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> None:
@@ -108,11 +116,16 @@ def test_account_page_is_private_and_has_logout(client: TestClient) -> None:
     assert "Продавец" in response.text
 
 
-# Главная кабинета и меню зависят от роли. У админа главная — «Пользователи»
+# Главная кабинета и меню зависят от роли. У продавца главная — «Моя точка»,
+# у админа — «Пользователи». /account в ссылках — это «Кабинет» в шапке сайта
 @pytest.mark.parametrize(
     ("role", "home_title", "menu_paths"),
     [
-        ("seller", "Моя точка", ("/account", "/account/messages", "/account/settings")),
+        (
+            "seller",
+            "Моя точка",
+            ("/account", "/account/points", "/account/messages", "/account/settings"),
+        ),
         ("buyer", "Каталог", ("/account", "/account/messages", "/account/settings")),
         ("admin", "Пользователи", ("/account", "/account/users", "/account/settings")),
     ],
@@ -129,6 +142,18 @@ def test_account_home_and_menu_depend_on_role(
     links = parse_page(response.text).links
     for path in ACCOUNT_PATHS:
         assert (path in links) == (path in menu_paths)
+
+
+# Уведомление с /account (например, после повторного письма) доходит
+# до «Моей точки» продавца
+def test_seller_home_leads_to_trade_point_with_notice(client: TestClient) -> None:
+    register(client)
+
+    response = client.get("/account?notice=confirmation_sent", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/account/points?notice=confirmation_sent"
+    assert "Отправляем письмо" in client.get(response.headers["location"]).text
 
 
 def test_admin_home_leads_to_users_with_notice(client: TestClient) -> None:
@@ -150,8 +175,8 @@ def test_menu_matches_access(client: TestClient, role: str) -> None:
 
     for path in ACCOUNT_PATHS:
         response = client.get(path, follow_redirects=False)
-        if path == "/account" and role == "admin":
-            assert response.headers["location"] == "/account/users"
+        if path == "/account" and role in HOME_REDIRECT_BY_ROLE:
+            assert response.headers["location"] == HOME_REDIRECT_BY_ROLE[role]
         elif path in menu_paths:
             assert response.status_code == 200, path
         else:

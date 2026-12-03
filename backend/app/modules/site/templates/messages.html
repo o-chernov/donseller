@@ -1,5 +1,17 @@
 {# Тексты по кодам: ошибки и названия ролей. Бэкенд отдаёт только код
    и параметры, текст для человека — здесь #}
+{% from "catalog/templates/catalog_names.html" import weekday_on %}
+
+{# Слово после числа: 1 точка, 2 точки, 5 точек #}
+{% macro plural(number, one, few, many) -%}
+  {%- if number % 10 == 1 and number % 100 != 11 -%}
+    {{ one }}
+  {%- elif number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) -%}
+    {{ few }}
+  {%- else -%}
+    {{ many }}
+  {%- endif -%}
+{%- endmacro %}
 
 {# Название роли пользователя #}
 {% macro role_name(role) -%}
@@ -51,6 +63,56 @@
     Для «Другого нарушения» напишите комментарий: пользователь должен понять, за что его заблокировали
   {%- elif error.code == "MANAGEMENT_BLOCK_COMMENT_TOO_LONG" -%}
     Комментарий длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_TRADE_POINT_NOT_FOUND" -%}
+    Точка не найдена
+  {%- elif error.code == "CATALOG_PRODUCT_NOT_FOUND" -%}
+    Товар не найден
+  {%- elif error.code == "CATALOG_TRADE_POINT_LIMIT_REACHED" -%}
+    На вашем тарифе можно открыть {{ error.params.max_trade_points }} {{ plural(error.params.max_trade_points, "точку", "точки", "точек") }}. Больше точек — в тарифе Pro, он появится позже
+  {%- elif error.code == "CATALOG_TRADE_POINT_NOT_APPROVED" -%}
+    Товары можно добавлять, когда точка пройдёт проверку
+  {%- elif error.code == "CATALOG_TRADE_POINT_NAME_INVALID" -%}
+    Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_TRADE_POINT_KIND_REQUIRED" -%}
+    Выберите тип точки
+  {%- elif error.code == "CATALOG_CITY_REQUIRED" -%}
+    Выберите город из списка
+  {%- elif error.code == "CATALOG_ADDRESS_REQUIRED" -%}
+    Укажите адрес: улицу и дом или название рынка
+  {%- elif error.code == "CATALOG_ADDRESS_TOO_LONG" -%}
+    Адрес длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_LOCATION_DETAILS_TOO_LONG" -%}
+    Место или ориентир — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_OPENING_HOURS_INVALID" -%}
+    Проверьте время работы {{ weekday_on(error.params.day) }}: время в виде 08:00, и «до» позже, чем «с»
+  {%- elif error.code == "CATALOG_OPENING_HOURS_EMPTY" -%}
+    Отметьте хотя бы один рабочий день или напишите в примечании, например «по договорённости»
+  {%- elif error.code == "CATALOG_OPENING_HOURS_NOTE_TOO_LONG" -%}
+    Примечание к времени работы — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_PAYMENT_METHOD_INVALID" -%}
+    Выберите способы оплаты из списка
+  {%- elif error.code == "CATALOG_TRADE_POINT_DESCRIPTION_TOO_LONG" -%}
+    Описание длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_PRODUCT_NAME_INVALID" -%}
+    Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_CATEGORY_REQUIRED" -%}
+    Выберите категорию из списка
+  {%- elif error.code == "CATALOG_PRICE_INVALID" -%}
+    Цена — число от {{ error.params.min_price | display_price }} до {{ error.params.max_price | display_price }}, не больше двух знаков после запятой. Например: 12 500 или 180,50
+  {%- elif error.code == "CATALOG_PRICE_UNIT_REQUIRED" -%}
+    Выберите, за что указана цена
+  {%- elif error.code == "CATALOG_AVAILABILITY_REQUIRED" -%}
+    Выберите, есть ли товар в наличии
+  {%- elif error.code == "CATALOG_VISIBILITY_INVALID" -%}
+    Не получилось скрыть или показать товар. Обновите страницу и попробуйте ещё раз
+  {%- elif error.code == "CATALOG_BRAND_TOO_LONG" -%}
+    Бренд — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_ORIGIN_TOO_LONG" -%}
+    Страна или регион — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_PRODUCT_DESCRIPTION_TOO_LONG" -%}
+    Описание длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_EMAIL_NOT_CONFIRMED" -%}
+    Сначала подтвердите email — ссылку мы отправили в письме
   {%- elif error.code == "CSRF_TOKEN_INVALID" -%}
     Страница устарела. Отправьте форму ещё раз
   {%- else -%}

@@ -159,12 +159,14 @@ def test_expired_session_sends_to_login_and_removes_cookie(client: TestClient) -
     )
 
 
+# Страница кабинета, которая сразу отвечает 200 (а не редиректом, как главная
+# продавца): cookie продлённой сессии приходит в её же ответе
 def test_session_is_extended_once_a_day(client: TestClient) -> None:
     register(client)
     expires_soon = datetime.now(UTC) + timedelta(days=10)
     query("UPDATE user_sessions SET expires_at = :expires_at", expires_at=expires_soon)
 
-    response = client.get("/account")
+    response = client.get("/account/settings")
 
     assert response.status_code == 200
     extended = query("SELECT expires_at FROM user_sessions")[0]["expires_at"]
@@ -172,5 +174,5 @@ def test_session_is_extended_once_a_day(client: TestClient) -> None:
     assert any(cookie.startswith("__Host-session=") for cookie in set_cookie_headers(response))
 
     # Следующий заход в те же сутки — без записи в базу и без новой cookie
-    second = client.get("/account")
+    second = client.get("/account/settings")
     assert not any(cookie.startswith("__Host-session=") for cookie in set_cookie_headers(second))

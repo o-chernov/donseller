@@ -1,4 +1,3 @@
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
@@ -8,9 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
+from app.core.identifiers import parse_uuid
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import AdminDep
 from app.modules.auth.domain.user import User
+from app.modules.management_app.domain.errors import UserNotFound
 from app.modules.management_app.domain.user_block import BLOCK_COMMENT_MAX_LENGTH, BlockReason
 from app.modules.management_app.features.users.service import (
     USERS_PORTION_SIZE,
@@ -66,13 +67,15 @@ async def users_page(
     return await _users_page(request, session, admin, normalize_shown(shown), notice)
 
 
-# Заблокировать. После действия — тот же список той же длины с уведомлением
+# Заблокировать. После действия — тот же список той же длины с уведомлением.
+# Id из адреса разбираем сами: кривой id — «Пользователь не найден», а не
+# JSON 422 с введённым значением
 @router.post("/account/users/{user_id}/block", response_class=HTMLResponse)
 async def block_user_form(
     request: Request,
     session: SessionDep,
     admin: AdminDep,
-    user_id: uuid.UUID,
+    user_id: str,
     reason: Annotated[str, Form()] = "",
     comment: Annotated[str, Form()] = "",
     shown: Annotated[str, Form()] = "",
@@ -83,8 +86,11 @@ async def block_user_form(
         return await _users_page(
             request, session, admin, shown_count, errors=[CsrfTokenInvalid()]
         )
+    user_uuid = parse_uuid(user_id)
+    if user_uuid is None:
+        return await _users_page(request, session, admin, shown_count, errors=[UserNotFound()])
     try:
-        await block_user(session, admin, user_id, reason, comment)
+        await block_user(session, admin, user_uuid, reason, comment)
     except ValidationFailed as failure:
         return await _users_page(request, session, admin, shown_count, errors=failure.errors)
     except AppError as error:
@@ -99,7 +105,7 @@ async def unblock_user_form(
     request: Request,
     session: SessionDep,
     admin: AdminDep,
-    user_id: uuid.UUID,
+    user_id: str,
     shown: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form()] = "",
 ) -> Response:
@@ -108,8 +114,11 @@ async def unblock_user_form(
         return await _users_page(
             request, session, admin, shown_count, errors=[CsrfTokenInvalid()]
         )
+    user_uuid = parse_uuid(user_id)
+    if user_uuid is None:
+        return await _users_page(request, session, admin, shown_count, errors=[UserNotFound()])
     try:
-        await unblock_user(session, admin, user_id)
+        await unblock_user(session, admin, user_uuid)
     except AppError as error:
         return await _users_page(request, session, admin, shown_count, errors=[error])
     return RedirectResponse(

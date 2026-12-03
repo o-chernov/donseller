@@ -1,0 +1,43 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "seller_app/templates/trade_point_form.html" import trade_point_form %}
+{% set page_title = "Изменить точку" %}
+
+{# Правка точки: та же форма, что при создании. Внизу — удаление точки
+   вместе с товарами, с окном подтверждения (popover, без JavaScript) #}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
+{% endblock %}
+
+{% block section %}
+  {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
+  <div class="panel">
+    {{ trade_point_form(
+      point_path ~ "/edit", edit_form.values, edit_form.cities, choices, csrf_token, form_errors, field_errors,
+      "Сохранить",
+      "Изменения названия, адреса, места, примечания и описания снова проверит модератор. Тип, город, часы и оплата меняются сразу.",
+      point_path,
+    ) }}
+  </div>
+
+  <div class="panel danger-zone">
+    <h2 class="panel__title">Удалить точку</h2>
+    <p class="panel__text">Точка и все её товары удалятся насовсем. Восстановить их нельзя.</p>
+    <button class="button button--danger-outline" type="button" popovertarget="delete-point">{{ icon("trash") }}Удалить точку</button>
+    <div class="dialog" id="delete-point" popover role="dialog" aria-labelledby="delete-point-title">
+      <form class="dialog__form" method="post" action="{{ point_path }}/delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <h2 class="dialog__title" id="delete-point-title">Удалить точку «{{ edit_form.trade_point_name }}»?</h2>
+        <p class="dialog__text">
+          {% if edit_form.products_count %}Вместе с точкой удалятся её товары: {{ edit_form.products_count }}. {% endif %}Восстановить нельзя.
+        </p>
+        <div class="dialog__actions">
+          <button class="button button--danger" type="submit">Удалить насовсем</button>
+          <button class="button button--secondary" type="button" popovertarget="delete-point" popovertargetaction="hide">Отмена</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}

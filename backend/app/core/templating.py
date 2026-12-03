@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +43,19 @@ def display_date(value: datetime) -> str:
     return value.astimezone(DISPLAY_TIMEZONE).strftime("%d.%m.%Y")
 
 
+# Цена в рублях: «12 500 ₽», «1 200,50 ₽». Разряды и знак рубля отделены
+# неразрывным пробелом, копейки — только если они есть
+def display_price(value: Decimal) -> str:
+    rubles, _, kopecks = f"{value:.2f}".partition(".")
+    grouped_rubles = f"{int(rubles):,}".replace(",", " ")
+    if kopecks == "00":
+        return f"{grouped_rubles} ₽"
+    return f"{grouped_rubles},{kopecks} ₽"
+
+
 templates.env.filters["display_datetime"] = display_datetime
 templates.env.filters["display_date"] = display_date
+templates.env.filters["display_price"] = display_price
 
 
 # Ошибки формы для шаблона: по полям и общие для всей формы

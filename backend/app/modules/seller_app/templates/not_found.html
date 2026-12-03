@@ -1,0 +1,15 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import error_text %}
+{% from "site/templates/icons.html" import icon %}
+{% set page_title = "Не найдено" %}
+
+{# Точка или товар не найдены: удалены, чужие или в адресе ошибка.
+   Ответ один на все случаи — по нему не понять, существует ли чужая запись #}
+{% block section %}
+  <div class="panel empty-state">
+    <span class="empty-state__icon">{{ icon("search") }}</span>
+    <h2 class="empty-state__title">{% for error in form_errors %}{{ error_text(error) }}{% endfor %}</h2>
+    <p class="empty-state__text">Возможно, запись удалили или в адресе ошибка.</p>
+    <a class="button button--secondary" href="/account/points">Моя точка</a>
+  </div>
+{% endblock %}

@@ -1109,6 +1109,557 @@ a:hover {
   font-size: 14px;
 }
 
+/* «Моя точка»: шапка точки, фильтр и товары, формы точки и товара */
+
+/* Над шапкой точки — «Ещё точка» справа */
+.section-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.button--small .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.pro-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Предупреждение — точка на проверке */
+.notice--warning {
+  background: var(--color-warning-background);
+  color: var(--color-warning);
+}
+
+.notice--warning::before {
+  content: "!";
+  background: var(--color-warning);
+}
+
+/* Статусы проверки и «Скрыт» */
+.status-badge--pending {
+  background: var(--color-warning-background);
+  color: var(--color-warning);
+}
+
+.status-badge--approved {
+  background: var(--color-success-background);
+  color: var(--color-success);
+}
+
+.status-badge--rejected {
+  background: var(--color-error-background);
+  color: var(--color-error);
+}
+
+.status-badge--hidden {
+  background: var(--color-neutral-soft);
+  color: var(--color-text-secondary);
+}
+
+/* Шапка точки */
+.trade-point-card {
+  display: grid;
+  gap: 10px;
+}
+
+.trade-point-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.trade-point-card__name {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.trade-point-card__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+
+.trade-point-card__line .icon {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--color-text-hint);
+}
+
+.trade-point-card__details summary {
+  color: var(--color-accent);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trade-point-card__details[open] summary {
+  margin-bottom: 8px;
+}
+
+/* Описание и примечание — текст продавца: переносы строк сохраняются */
+.trade-point-card__description,
+.trade-point-card__note {
+  margin-top: 6px;
+  color: var(--color-text-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.trade-point-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Часы по дням; сегодняшний день выделен */
+.hours-list {
+  display: grid;
+  gap: 2px;
+  max-width: 320px;
+  margin: 0;
+}
+
+.hours-list__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hours-list__row dt {
+  color: var(--color-text-hint);
+  font-weight: 600;
+}
+
+.hours-list__row dd {
+  margin: 0;
+}
+
+.hours-list__row--today,
+.hours-list__row--today dt {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+/* Раздел «Товары» */
+.products-section {
+  display: grid;
+  gap: 12px;
+}
+
+.products-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.products-section__title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.products-section__count {
+  color: var(--color-text-hint);
+  font-weight: 600;
+}
+
+.locked-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-field-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+
+.products-empty {
+  color: var(--color-text-secondary);
+}
+
+.products-more {
+  justify-self: start;
+}
+
+/* Фильтр товаров: на телефоне — столбиком */
+.product-filters {
+  display: grid;
+  gap: 8px;
+}
+
+.product-filters__actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.product-filters__reset {
+  font-weight: 600;
+}
+
+/* Список товаров: строка — карточка; действия под названием */
+.product-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.product-row {
+  display: grid;
+  grid-template-areas:
+    "main price"
+    "badges badges"
+    "actions actions";
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  padding: 14px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+.product-row--hidden {
+  background: var(--color-neutral-soft);
+}
+
+.product-row__main {
+  grid-area: main;
+  min-width: 0;
+}
+
+.product-row__name {
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.product-row__name:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.product-row__meta {
+  color: var(--color-text-hint);
+  font-size: 14px;
+}
+
+/* Цена — у правого края: колонку под ней делит строка действий */
+.product-row__price {
+  grid-area: price;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.product-row__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-area: badges;
+}
+
+.product-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  grid-area: actions;
+}
+
+.inline-action {
+  margin: 0;
+}
+
+/* «В наличии / Нет в наличии»: и состояние, и переключатель */
+.availability-toggle {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid;
+  border-radius: 999px;
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.availability-toggle--in-stock {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.availability-toggle--out-of-stock {
+  border-color: var(--color-field-border);
+  color: var(--color-text-secondary);
+}
+
+.availability-toggle:hover {
+  background: var(--color-neutral-soft);
+}
+
+/* Действия строки: иконка и подпись */
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row-action .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.row-action:hover {
+  background: var(--color-neutral-soft);
+  color: var(--color-text);
+}
+
+.row-action--danger:hover {
+  background: var(--color-error-background);
+  color: var(--color-error);
+}
+
+/* Окно удаления: сначала варианты мягче, у каждого — подсказка */
+.dialog__choices {
+  display: grid;
+  gap: 12px;
+}
+
+.dialog__choice {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.dialog__hint {
+  color: var(--color-text-hint);
+  font-size: 14px;
+}
+
+/* Формы точки и товара. Поля ряда выровнены по верху: у соседнего поля
+   может быть подсказка, и без этого короткое поле растянулось бы */
+.form-row {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+
+.option-choice,
+.checkbox-group,
+.hours-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Тип точки: карточки-радиокнопки, как выбор роли при регистрации */
+.option-choice__options {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.option-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.option-card__input {
+  grid-row: span 2;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.option-card__title {
+  font-weight: 700;
+}
+
+.option-card__description {
+  grid-column: 2;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.option-card:has(.option-card__input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.option-card:has(.option-card__input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.option-card__input:focus-visible {
+  outline: none;
+}
+
+.checkbox-group__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-top: 2px;
+}
+
+.checkbox-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.checkbox-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+/* Часы работы: день, «выходной», «с — до» */
+.hours-fieldset {
+  display: grid;
+  gap: 8px;
+}
+
+.hours-grid {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.hours-grid__day {
+  display: grid;
+  grid-template-columns: 28px auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.hours-grid__name {
+  font-weight: 700;
+}
+
+.hours-grid__closed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.hours-grid__closed input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.hours-grid__time {
+  min-height: 44px;
+  padding: 0 8px;
+}
+
+.hours-grid__time:disabled {
+  background: var(--color-neutral-soft);
+  color: var(--color-text-hint);
+}
+
+.hours-grid__dash {
+  color: var(--color-text-hint);
+}
+
+.hours-fieldset__copy {
+  justify-self: start;
+}
+
+/* Стиль кнопки не перебивает атрибут hidden: без JavaScript её не видно */
+.hours-fieldset__copy[hidden] {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .form-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Город и адрес: адресу — две трети */
+  .form-row:has(.form-row__wide) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .option-choice__options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .option-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .product-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .product-filters__search,
+  .product-filters__actions {
+    grid-column: 1 / -1;
+  }
+
+  .product-row {
+    grid-template-areas:
+      "main price"
+      "badges actions";
+  }
+
+  .product-row__actions {
+    justify-content: flex-end;
+  }
+}
+
 /* Подвал */
 .site-footer {
   background: var(--color-surface);

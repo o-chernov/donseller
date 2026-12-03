@@ -30,8 +30,9 @@ class AccountSection:
         return self.path != "/account" and path.startswith(self.path + "/")
 
 
-# Главная кабинета у продавца и покупателя своя, а адрес у обоих один — /account
-SELLER_POINT = AccountSection("/account", "Моя точка", "store")
+# Главная кабинета покупателя — /account. У продавца главная — «Моя точка»
+# модуля seller_app, туда /account и ведёт
+SELLER_TRADE_POINT = AccountSection("/account/points", "Моя точка", "store")
 BUYER_CATALOG = AccountSection("/account", "Каталог", "catalog")
 USERS = AccountSection("/account/users", "Пользователи", "users")
 MESSAGES = AccountSection("/account/messages", "Сообщения", "message")
@@ -41,15 +42,14 @@ SETTINGS = AccountSection("/account/settings", "Настройки", "settings")
 # Доступ к разделам проверяют зависимости auth у каждого адреса,
 # а совпадение меню с доступом — тест
 ACCOUNT_MENU_BY_ROLE: dict[UserRole, tuple[AccountSection, ...]] = {
-    UserRole.SELLER: (SELLER_POINT, MESSAGES, SETTINGS),
+    UserRole.SELLER: (SELLER_TRADE_POINT, MESSAGES, SETTINGS),
     UserRole.BUYER: (BUYER_CATALOG, MESSAGES, SETTINGS),
     UserRole.ADMIN: (USERS, SETTINGS),
 }
 
-# Главные страницы, которые рисует этот модуль. У админа главная — раздел
-# «Пользователи» модуля управления, туда /account и ведёт
+# Главные страницы, которые рисует этот модуль. У продавца и админа главная —
+# раздел другого модуля («Моя точка», «Пользователи»), туда /account и ведёт
 HOME_TEMPLATES = {
-    UserRole.SELLER: "site/features/account/point.html",
     UserRole.BUYER: "site/features/account/catalog.html",
 }
 

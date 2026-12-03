@@ -88,3 +88,4 @@ def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
 
 
 AdminDep = Annotated[User, Depends(require_role(UserRole.ADMIN))]
+SellerDep = Annotated[User, Depends(require_role(UserRole.SELLER))]
