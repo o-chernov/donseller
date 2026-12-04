@@ -4,12 +4,14 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.templating import display_date
 from conftest import (
     add_product,
     category_id,
     confirm_email,
     create_trade_point,
     csrf_token_from,
+    find_input,
     log_out,
     parse_page,
     product_form,
@@ -201,7 +203,7 @@ def test_availability_and_visibility_change_without_moderation(client: TestClien
     assert product["availability"] == "out_of_stock"
     assert product["is_hidden"] is True
     assert product["moderation_status"] == "approved"
-    assert "Скрыт</span>" in client.get(f"/account/points/{trade_point_id}").text
+    assert "Скрыт от покупателей</span>" in client.get(f"/account/points/{trade_point_id}").text
 
     _quick_action(client, trade_point_id, product_id, "visibility", "shown")
     assert _product(product_id)["is_hidden"] is False
@@ -319,9 +321,11 @@ def test_list_grows_by_fifty(client: TestClient) -> None:
     trade_point_id = seller_with_approved_trade_point(client)
     query(
         "INSERT INTO products (id, trade_point_id, category_id, name, search_key, price, price_unit,"
-        " availability, is_hidden, moderation_status, moderation_requested_at, created_at, updated_at)"
+        " availability, is_hidden, condition, has_marking_code, moderation_status,"
+        " moderation_requested_at, created_at, updated_at)"
         " SELECT gen_random_uuid(), :trade_point_id, :category_id, 'Товар ' || n, 'товар ' || n, 100,"
-        " 'piece', 'in_stock', false, 'pending', now(), now() - n * interval '1 minute', now()"
+        " 'piece', 'in_stock', false, 'new', false, 'pending', now(),"
+        " now() - n * interval '1 minute', now()"
         " FROM generate_series(1, 51) AS n",
         trade_point_id=uuid.UUID(trade_point_id),
         category_id=uuid.UUID(category_id()),
@@ -367,3 +371,96 @@ def test_quick_action_forms_work_with_and_without_javascript(client: TestClient)
         assert client.get(f"/static/js/{script}").status_code == 200
     for script in ("opening-hours.js", "trade-point-kind.js"):
         assert client.get(f"/static/js/{script}").status_code == 200
+
+
+# Новые поля товара: состояние (только новые), обязательное описание,
+# отметка маркировки. Строка товара: начало описания, дата изменения,
+# понятная кнопка скрытия
+
+
+def test_product_form_offers_new_and_used(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+
+    html = client.get(f"/account/points/{trade_point_id}/products/new").text
+    conditions = [
+        field for field in parse_page(html).inputs if field.get("name") == "condition"
+    ]
+
+    # «Новый» выбран заранее, «Б/у» — с объяснением вместо кнопки
+    assert [field["value"] for field in conditions] == ["new", "used"]
+    assert "checked" in conditions[0]
+    assert "checked" not in conditions[1]
+    assert "data-blocked-choice" in conditions[1]
+    assert "Тип товара, бренд и модель" in html
+    assert "Страна-изготовитель" in html
+    assert "Бренд или производитель" not in html
+    assert "На товаре есть код маркировки «Честный знак»" in html
+
+
+def test_used_product_is_not_added(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+
+    response = add_product(client, trade_point_id, condition="used")
+
+    assert response.status_code == 400
+    assert "Сейчас на Donseller можно продавать только новые товары" in response.text
+    assert "можно добавлять только новые товары" in response.text
+    assert query("SELECT id FROM products") == []
+
+
+def test_product_description_is_required(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+
+    response = add_product(client, trade_point_id, description="Новый")
+
+    assert response.status_code == 400
+    assert "Опишите товар: от 20 до 3000 символов" in response.text
+    assert query("SELECT id FROM products") == []
+
+
+def test_marking_is_saved_and_changes_without_moderation(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    product_id = product_id_from(add_product(client, trade_point_id, has_marking_code="yes"))
+    _set_product_status(product_id, "approved")
+    edit_page = parse_page(
+        client.get(f"/account/points/{trade_point_id}/products/{product_id}/edit").text
+    )
+
+    # Галочку сняли: форма без поля has_marking_code
+    response = _edit(client, trade_point_id, product_id)
+
+    assert "checked" in find_input(edit_page, "has_marking_code")
+    assert response.headers["location"] == (
+        f"/account/points/{trade_point_id}?notice=product_saved#product-{product_id}"
+    )
+    assert query("SELECT condition, has_marking_code, moderation_status FROM products") == [
+        {"condition": "new", "has_marking_code": False, "moderation_status": "approved"}
+    ]
+
+
+def test_product_row_shows_description_date_and_clear_hide_button(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    add_product(
+        client,
+        trade_point_id,
+        description="Сиденье с микролифтом, выпуск в стену. " + "Подробности комплектации. " * 30,
+    )
+    [product] = query("SELECT updated_at FROM products")
+
+    html = client.get(f"/account/points/{trade_point_id}").text
+    description = html.split('<p class="product-row__description">')[1].split("</p>")[0]
+    page = parse_page(html)
+
+    # Начало описания: в HTML — не больше 300 символов, дальше — многоточие
+    assert description.startswith("Сиденье с микролифтом, выпуск в стену.")
+    assert len(description) <= 300
+    assert description.endswith("…")
+    assert f"Изменён {display_date(product['updated_at'])}" in html
+    # Понятно, от кого скрыт товар: и в подписи, и в подсказке при наведении
+    assert "Скрыть от покупателей" in html
+    assert any(
+        (button.get("title") or "").startswith("Покупатели не увидят товар")
+        for button in page.buttons
+    )
+    assert "Видят покупатели" in html
+    assert "Скрыты от покупателей" in html

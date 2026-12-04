@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.core.settings import settings
 from conftest import (
+    TEST_INN_12_DIGITS,
     Letter,
     add_product,
     category_id,
@@ -26,6 +27,7 @@ from conftest import (
     set_trade_point_status,
     trade_point_form,
     trade_point_id_from,
+    trade_point_slug,
 )
 
 # Раздел админа «Проверка»: очередь точек и товаров, одобрение и отказ одним
@@ -287,9 +289,11 @@ def test_long_queue_grows_by_fifty(client: TestClient) -> None:
     trade_point_id = seller_with_approved_trade_point(client)
     query(
         "INSERT INTO products (id, trade_point_id, category_id, name, search_key, price,"
-        " price_unit, availability, is_hidden, moderation_status, moderation_requested_at)"
+        " price_unit, availability, is_hidden, condition, has_marking_code,"
+        " moderation_status, moderation_requested_at)"
         " SELECT gen_random_uuid(), :trade_point_id, :category_id, 'Товар ' || n, 'товар ' || n,"
-        " 100, 'piece', 'in_stock', false, 'pending', now() + n * interval '1 second'"
+        " 100, 'piece', 'in_stock', false, 'new', false, 'pending',"
+        " now() + n * interval '1 second'"
         " FROM generate_series(1, 51) AS n",
         trade_point_id=uuid.UUID(trade_point_id),
         category_id=uuid.UUID(category_id()),
@@ -360,10 +364,14 @@ def test_admin_approves_trade_point(client: TestClient) -> None:
     assert decision["moderation_requested_at"].isoformat() == requested_at
     assert decision["checked_content"] == {
         "name": "Сантехника у Сергея",
+        "slug": trade_point_slug(trade_point_id),
         "address": "ул. Артёма, 1",
         "location_details": None,
         "opening_hours_note": None,
-        "description": None,
+        "description": "Унитазы, ванны и смесители в наличии и под заказ",
+        "categories": "Сантехника",
+        "legal_status": "individual_entrepreneur",
+        "inn": TEST_INN_12_DIGITS,
     }
     assert _catalog_events() == [
         {"name": "catalog.trade_point_approved", "payload": {"decision_id": str(decision["id"])}}
@@ -404,7 +412,7 @@ def test_resubmitted_trade_point_comes_back_with_previous_check(client: TestClie
     _reject_trade_point(client, trade_point_id, reason="misleading_info")
     _seller_signs_in(client)
 
-    form = trade_point_form(address="ул. Артёма, 2")
+    form = trade_point_form(slug=trade_point_slug(trade_point_id), address="ул. Артёма, 2")
     form["csrf_token"] = csrf_token_from(client, "/account/settings")
     client.post(f"/account/points/{trade_point_id}/edit", data=form)
 
@@ -510,7 +518,10 @@ def test_decision_about_old_version_is_not_applied(client: TestClient) -> None:
     trade_point_id = _seller_with_pending_trade_point(client)
     seen_requested_at = _requested_at("trade_points", trade_point_id)
     # Продавец поправил описание, пока админ смотрел старый текст
-    form = trade_point_form(description="Новое описание")
+    form = trade_point_form(
+        slug=trade_point_slug(trade_point_id),
+        description="Новое описание: ванны и душевые кабины",
+    )
     form["csrf_token"] = csrf_token_from(client, "/account/settings")
     client.post(f"/account/points/{trade_point_id}/edit", data=form)
     _admin_signs_in(client)
@@ -706,3 +717,66 @@ def test_no_letter_to_blocked_seller(client: TestClient, sent_letters: list[Lett
     deliver_outbox_events()
 
     assert _letters_with_subject(sent_letters, "Товар на Donseller не прошёл проверку") == []
+
+
+# Новые поля в «Проверке»: ссылка, направления, статус и ИНН у точки;
+# страна-изготовитель, маркировка и направления точки у товара
+
+
+def test_trade_point_card_shows_slug_categories_and_seller(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+
+    page = client.get(TRADE_POINT_QUEUE).text
+
+    assert f"donseller.ru/{trade_point_slug(trade_point_id)}" in page
+    assert "<dt>Направления</dt>" in page
+    assert f"ИП · ИНН {TEST_INN_12_DIGITS}" in page
+
+
+def test_product_card_shows_origin_marking_and_point_categories(client: TestClient) -> None:
+    _seller_with_pending_product(client, has_marking_code="yes")
+    _admin_signs_in(client)
+
+    page = client.get(PRODUCT_QUEUE).text
+
+    assert "<dt>Направления точки</dt>" in page
+    assert "<dt>Страна-изготовитель</dt>" in page
+    assert "продавец указал код «Честный знак»" in page
+
+
+def test_changed_categories_are_shown_after_rejection(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _reject_trade_point(client, trade_point_id, reason="not_in_profile")
+    _seller_signs_in(client)
+
+    form = trade_point_form(
+        slug=trade_point_slug(trade_point_id),
+        category_ids=[category_id("Сантехника"), category_id("Строительство и ремонт")],
+    )
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    client.post(f"/account/points/{trade_point_id}/edit", data=form)
+    _admin_signs_in(client)
+
+    assert "Изменилось: направления." in client.get(TRADE_POINT_QUEUE).text
+
+
+# Решение, принятое до новых полей: в копии журнала их нет. Это не правка —
+# «Изменилось» называет только то, что продавец действительно поменял
+def test_old_decision_without_new_fields_shows_no_false_changes(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _reject_trade_point(client, trade_point_id, reason="misleading_info")
+    query(
+        "UPDATE moderation_decisions"
+        " SET checked_content = checked_content - 'slug' - 'categories' - 'legal_status' - 'inn'"
+    )
+    _seller_signs_in(client)
+
+    form = trade_point_form(slug=trade_point_slug(trade_point_id), address="ул. Артёма, 2")
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    client.post(f"/account/points/{trade_point_id}/edit", data=form)
+    _admin_signs_in(client)
+
+    assert "Изменилось: адрес." in client.get(TRADE_POINT_QUEUE).text

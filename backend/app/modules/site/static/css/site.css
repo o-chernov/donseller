@@ -1211,6 +1211,10 @@ a:hover {
   margin-bottom: 8px;
 }
 
+.trade-point-card__hint {
+  color: var(--color-text-hint);
+}
+
 /* Описание и примечание — текст продавца: переносы строк сохраняются */
 .trade-point-card__description,
 .trade-point-card__note {
@@ -1328,8 +1332,7 @@ a:hover {
   display: grid;
   grid-template-areas:
     "main price"
-    "badges badges"
-    "actions actions";
+    "footer footer";
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 12px;
   padding: 14px 16px;
@@ -1364,6 +1367,25 @@ a:hover {
   font-size: 14px;
 }
 
+/* Начало описания — две строки, остальное видно в правке товара */
+.product-row__description {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.product-row__updated {
+  margin-top: 4px;
+  color: var(--color-text-hint);
+  font-size: 13px;
+}
+
 /* Цена — у правого края: колонку под ней делит строка действий */
 .product-row__price {
   grid-area: price;
@@ -1372,11 +1394,21 @@ a:hover {
   white-space: nowrap;
 }
 
+/* Значки слева, действия справа; на узком экране действия переходят
+   на следующую строку */
+.product-row__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  grid-area: footer;
+}
+
 .product-row__badges {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  grid-area: badges;
 }
 
 .product-row__actions {
@@ -1384,7 +1416,6 @@ a:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  grid-area: actions;
 }
 
 .inline-action {
@@ -1559,6 +1590,165 @@ a:hover {
   accent-color: var(--color-accent);
 }
 
+/* Короткое поле: ИНН */
+.form-field__input--short {
+  max-width: 260px;
+}
+
+/* Поле с приставкой слева: «donseller.ru/» перед ссылкой на точку */
+.prefixed-input {
+  display: flex;
+  align-items: stretch;
+}
+
+.prefixed-input__prefix {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 4px 0 14px;
+  border: 1px solid var(--color-field-border);
+  border-right: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: var(--color-neutral-soft);
+  color: var(--color-text-secondary);
+}
+
+.prefixed-input__field {
+  min-width: 0;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+/* Вкладки-переключатель: «Новые / Б/у». Радиокнопки внутри подписей:
+   без JavaScript выбор работает как обычно */
+.segmented-choice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.segmented-choice__options {
+  display: inline-flex;
+  justify-self: start;
+  padding: 3px;
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.segmented-choice__option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Сама радиокнопка не видна, но доступна с клавиатуры и экранному чтецу */
+.segmented-choice__input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented-choice__option:has(.segmented-choice__input:checked) {
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(28 25 23 / 15%);
+  color: var(--color-text);
+}
+
+.segmented-choice__option:has(.segmented-choice__input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Объяснение к варианту, с которым форму не сохранить («Б/у»): видно,
+   только когда он выбран. Кнопку сохранения в этой форме прячем —
+   вместо неё объяснение и контакты. Решает всё равно сервер */
+.blocked-choice-notice {
+  display: none;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--color-warning-background);
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.blocked-choice-notice__contacts {
+  display: grid;
+  gap: 4px;
+}
+
+form:has([data-blocked-choice]:checked) .blocked-choice-notice {
+  display: grid;
+}
+
+form:has([data-blocked-choice]:checked) [type="submit"] {
+  display: none;
+}
+
+/* Направления точки: галочки-«чипы» */
+.chip-choice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chip-choice__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-choice__option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--color-field-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.chip-choice__input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chip-choice__option:has(.chip-choice__input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+  color: var(--color-accent-hover);
+  font-weight: 600;
+}
+
+.chip-choice__option:has(.chip-choice__input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Больше отмечать нельзя (choice-limit.js): остальные чипы бледнее */
+.chip-choice__option:has(.chip-choice__input:disabled) {
+  color: var(--color-text-hint);
+  cursor: not-allowed;
+}
+
 /* Часы работы: день, «выходной», «с — до» */
 .hours-fieldset {
   display: grid;
@@ -1612,15 +1802,6 @@ a:hover {
   color: var(--color-text-hint);
 }
 
-.hours-fieldset__copy {
-  justify-self: start;
-}
-
-/* Стиль кнопки не перебивает атрибут hidden: без JavaScript её не видно */
-.hours-fieldset__copy[hidden] {
-  display: none;
-}
-
 @media (min-width: 640px) {
   .form-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1649,14 +1830,9 @@ a:hover {
     grid-column: 1 / -1;
   }
 
-  .product-row {
-    grid-template-areas:
-      "main price"
-      "badges actions";
-  }
-
   .product-row__actions {
     justify-content: flex-end;
+    margin-left: auto;
   }
 }
 

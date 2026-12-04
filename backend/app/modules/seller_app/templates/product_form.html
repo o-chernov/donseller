@@ -1,9 +1,12 @@
 {% from "site/templates/messages.html" import form_error_notices, field_error, invalid_attributes %}
-{% from "catalog/templates/catalog_names.html" import price_unit_name, availability_name %}
+{% from "catalog/templates/catalog_names.html" import price_unit_name, availability_name, product_condition_name %}
+{% from "seller_app/templates/condition_choice.html" import condition_choice %}
 
 {# Форма товара — одна для добавления и правки. При ошибке введённое
-   возвращается в форму, ошибки — под полями. Новый товар — «шт.»
-   и «в наличии». choices — варианты из seller_app/form_input.py #}
+   возвращается в форму, ошибки — под полями. Новый товар — «новый»,
+   «шт.» и «в наличии». При «Б/у» blocked-choice.js выключает кнопку,
+   объяснение показывает CSS, решает сервер. choices — варианты
+   из seller_app/form_input.py #}
 {% macro product_form(action, values, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href) -%}
   <form class="form form--flush" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
@@ -12,9 +15,14 @@
     <div class="form-field">
       <label class="form-field__label" for="name">Название</label>
       <input class="form-field__input" id="name" name="name" type="text" minlength="2" maxlength="120" required value="{{ values.name }}" aria-describedby="name-hint{% if field_errors.name %} name-error{% endif %}"{% if field_errors.name %} aria-invalid="true"{% endif %} />
-      <p class="form-field__hint" id="name-hint">Что это и какая модель: «Унитаз-компакт Cersanit Parva»</p>
+      <p class="form-field__hint" id="name-hint">Тип товара, бренд и модель — по названию товар ищут покупатели</p>
       {{ field_error(field_errors, "name") }}
     </div>
+
+    {% call condition_choice("Состояние", values.condition, choices, field_errors, product_condition_name) %}
+      <p>Сейчас на Donseller можно добавлять только новые товары. Если вы ошиблись с выбором, нажмите «Новый».</p>
+      <p>Если вы продаёте б/у товары и считаете, что Donseller — хорошее место для их продажи, напишите администрации сайта: расскажите о своих товарах и о том, почему они будут востребованы на Donseller.</p>
+    {% endcall %}
 
     <div class="form-field">
       <label class="form-field__label" for="category_id">Категория</label>
@@ -59,22 +67,30 @@
 
     <div class="form-row">
       <div class="form-field">
-        <label class="form-field__label" for="brand">Бренд или производитель <span class="form-field__optional">(необязательно)</span></label>
-        <input class="form-field__input" id="brand" name="brand" type="text" maxlength="60" value="{{ values.brand }}" placeholder="Cersanit"{{ invalid_attributes(field_errors, "brand") }} />
+        <label class="form-field__label" for="brand">Бренд <span class="form-field__optional">(необязательно)</span></label>
+        <input class="form-field__input" id="brand" name="brand" type="text" maxlength="60" value="{{ values.brand }}"{{ invalid_attributes(field_errors, "brand") }} />
         {{ field_error(field_errors, "brand") }}
       </div>
       <div class="form-field">
-        <label class="form-field__label" for="origin">Страна или регион <span class="form-field__optional">(необязательно)</span></label>
-        <input class="form-field__input" id="origin" name="origin" type="text" maxlength="60" value="{{ values.origin }}" placeholder="Польша"{{ invalid_attributes(field_errors, "origin") }} />
+        <label class="form-field__label" for="origin">Страна-изготовитель <span class="form-field__optional">(необязательно)</span></label>
+        <input class="form-field__input" id="origin" name="origin" type="text" maxlength="60" value="{{ values.origin }}"{{ invalid_attributes(field_errors, "origin") }} />
         {{ field_error(field_errors, "origin") }}
       </div>
     </div>
 
     <div class="form-field">
-      <label class="form-field__label" for="description">Описание <span class="form-field__optional">(необязательно)</span></label>
-      <textarea class="form-field__input form-field__textarea" id="description" name="description" maxlength="3000" rows="5" aria-describedby="description-hint{% if field_errors.description %} description-error{% endif %}"{% if field_errors.description %} aria-invalid="true"{% endif %}>{{ values.description }}</textarea>
-      <p class="form-field__hint" id="description-hint">Размер, модель, комплектация, состояние — до 3000 символов</p>
+      <label class="form-field__label" for="description">Описание</label>
+      <textarea class="form-field__input form-field__textarea" id="description" name="description" minlength="20" maxlength="3000" rows="5" required aria-describedby="description-hint{% if field_errors.description %} description-error{% endif %}"{% if field_errors.description %} aria-invalid="true"{% endif %}>{{ values.description }}</textarea>
+      <p class="form-field__hint" id="description-hint">Размер, материал, комплектация — от 20 до 3000 символов</p>
       {{ field_error(field_errors, "description") }}
+    </div>
+
+    <div class="form-field">
+      <label class="checkbox-option">
+        <input type="checkbox" name="has_marking_code" value="yes"{% if values.has_marking_code %} checked{% endif %} aria-describedby="has_marking_code-hint" />
+        На товаре есть код маркировки «Честный знак»
+      </label>
+      <p class="form-field__hint" id="has_marking_code-hint">Отметьте, если на товаре или упаковке есть код DataMatrix «Честного знака». Покупатели увидят отметку, Donseller код не проверяет</p>
     </div>
 
     <p class="form__note">{{ note }}</p>

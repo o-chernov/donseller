@@ -56,6 +56,7 @@ from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 APPLICATION_TABLES = (
     "moderation_decisions",
     "products",
+    "trade_point_categories",
     "trade_points",
     "outbox_events",
     "password_change_requests",
@@ -250,18 +251,35 @@ def category_id(name: str = "Сантехника") -> str:
 
 WEEKDAY_CODES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
+# ИНН для тестов: контрольные цифры верны, а код региона 00 не выдаётся —
+# это точно не ИНН реального человека или организации
+TEST_INN_12_DIGITS = "001234567887"
+TEST_INN_10_DIGITS = "0012345673"
 
-# Форма точки: магазин в Донецке, пн–сб 08:00–17:00, воскресенье выходной
+
+# Ссылка на точку: своя у каждой формы, чтобы точки разных продавцов
+# в одном тесте не спорили за одну ссылку
+def unique_slug() -> str:
+    return f"tochka-test-{uuid.uuid4().hex[:8]}"
+
+
+# Форма точки: магазин новых товаров в Донецке, направление «Сантехника»,
+# пн–сб 08:00–17:00, воскресенье выходной, продавец — ИП
 def trade_point_form(**overrides: object) -> dict[str, object]:
     form: dict[str, object] = {
         "name": "Сантехника у Сергея",
+        "slug": unique_slug(),
+        "condition": "new",
+        "category_ids": [category_id()],
         "kind": "store",
         "city_id": city_id(),
         "address": "ул. Артёма, 1",
         "location_details": "",
         "opening_hours_note": "",
         "payment_methods": ["cash", "card"],
-        "description": "",
+        "description": "Унитазы, ванны и смесители в наличии и под заказ",
+        "legal_status": "individual_entrepreneur",
+        "inn": TEST_INN_12_DIGITS,
     }
     for weekday in WEEKDAY_CODES:
         if weekday == "sun":
@@ -284,6 +302,13 @@ def trade_point_id_from(response) -> str:
     return response.headers["location"].split("?")[0].rsplit("/", 1)[1]
 
 
+# Ссылка точки из базы: правка формы с той же ссылкой не меняет её
+def trade_point_slug(trade_point_id: str) -> str:
+    return query(
+        "SELECT slug FROM trade_points WHERE id = :id", id=uuid.UUID(trade_point_id)
+    )[0]["slug"]
+
+
 def set_trade_point_status(trade_point_id: str, status: str) -> None:
     query(
         "UPDATE trade_points SET moderation_status = :status WHERE id = :id",
@@ -303,17 +328,19 @@ def seller_with_approved_trade_point(client: TestClient, email: str = "ivan@exam
     return trade_point_id
 
 
-# Форма товара: унитаз за 12 500 ₽ за штуку, в наличии
+# Форма товара: новый унитаз за 12 500 ₽ за штуку, в наличии,
+# без отметки маркировки
 def product_form(**overrides: object) -> dict[str, object]:
     form: dict[str, object] = {
         "name": "Унитаз-компакт Cersanit Parva",
+        "condition": "new",
         "category_id": category_id(),
         "price": "12 500",
         "price_unit": "piece",
         "availability": "in_stock",
         "brand": "Cersanit",
         "origin": "Польша",
-        "description": "",
+        "description": "Сиденье с микролифтом, выпуск в стену",
     }
     form.update(overrides)
     return form

@@ -9,6 +9,8 @@
    с окном подтверждения (popover, без JavaScript) #}
 
 {% block scripts %}
+  <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/choice-limit.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
 {% endblock %}
@@ -20,9 +22,9 @@
   {% endif %}
   <div class="panel">
     {{ trade_point_form(
-      point_path ~ "/edit", edit_form.values, edit_form.cities, choices, csrf_token, form_errors, field_errors,
+      point_path ~ "/edit", edit_form.values, edit_form.cities, edit_form.categories, choices, csrf_token, form_errors, field_errors,
       "Сохранить",
-      "Изменения названия, адреса, места, примечания и описания снова проверит модератор. Тип, город, часы и оплата меняются сразу.",
+      "Изменения названия, ссылки, адреса, места, примечания, описания, направлений, статуса и ИНН снова проверит модератор. Тип, город, часы и оплата меняются сразу.",
       point_path,
     ) }}
   </div>

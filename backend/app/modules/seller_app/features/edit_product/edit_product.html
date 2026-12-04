@@ -3,8 +3,12 @@
 {% from "seller_app/templates/rejection_notice.html" import rejection_block %}
 {% set page_title = "Изменить товар" %}
 
-{# Правка товара. Текст снова проверит модератор, цена и наличие
-   меняются сразу. Отклонённый товар — с причиной отказа и контактами
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+{% endblock %}
+
+{# Правка товара. Текст снова проверит модератор, цена, наличие,
+   состояние и маркировка меняются сразу. Отклонённый товар — с причиной отказа и контактами
    над формой #}
 {% block section %}
   {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
@@ -16,7 +20,7 @@
     {{ product_form(
       point_path ~ "/products/" ~ edit_form.product_id ~ "/edit", edit_form.values, edit_form.categories, choices, csrf_token, form_errors, field_errors,
       "Сохранить",
-      "Изменения названия, бренда, страны и описания снова проверит модератор. Цена, единица, наличие и категория меняются сразу.",
+      "Изменения названия, бренда, страны-изготовителя и описания снова проверит модератор. Цена, единица, наличие, категория, состояние и маркировка меняются сразу.",
       point_path,
     ) }}
   </div>

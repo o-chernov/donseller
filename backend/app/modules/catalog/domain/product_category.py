@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import ForeignKey, String, select
@@ -40,6 +41,22 @@ async def list_category_options(session: AsyncSession) -> tuple[CategoryOption, 
         )
     )
     return tuple(CategoryOption(id=category_id, name=name) for category_id, name in rows)
+
+
+# Категории справочника с этими id, в порядке списка. Каких id нет
+# в справочнике, тех нет и в ответе — вызывающий сравнивает число
+async def find_categories(
+    session: AsyncSession, category_ids: Sequence[uuid.UUID]
+) -> list[ProductCategory]:
+    if not category_ids:
+        return []
+    return list(
+        await session.scalars(
+            select(ProductCategory)
+            .where(ProductCategory.id.in_(category_ids))
+            .order_by(ProductCategory.position, ProductCategory.name)
+        )
+    )
 
 
 # Категория из формы есть в справочнике — иначе ошибка поля «Категория»

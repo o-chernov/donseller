@@ -2,6 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.domain.city import CityOption, ensure_city_exists, list_city_options
@@ -9,18 +10,22 @@ from app.modules.catalog.domain.errors import TradePointNotFound
 from app.modules.catalog.domain.moderation import ModeratedItemKind, ModerationStatus
 from app.modules.catalog.domain.moderation_decision import RejectionNotice, find_rejection_notice
 from app.modules.catalog.domain.product import count_point_products
+from app.modules.catalog.domain.product_category import CategoryOption, list_category_options
 from app.modules.catalog.domain.trade_point import (
     TradePointInput,
     apply_trade_point_fields,
     delete_trade_point,
+    ensure_slug_free,
     find_seller_trade_point,
+    find_trade_point_categories,
     parse_trade_point_input,
     trade_point_input_from,
 )
 
-# Изменить точку: та же форма, что при создании. Правка текста отправляет
-# точку на проверку снова. Отклонённая точка — с причиной отказа над формой.
-# Внизу страницы — удаление точки вместе с товарами
+# Изменить точку: та же форма, что при создании. Правка текста, ссылки,
+# направлений, статуса или ИНН отправляет точку на проверку снова.
+# Отклонённая точка — с причиной отказа над формой. Внизу страницы —
+# удаление точки вместе с товарами
 
 
 @dataclass(frozen=True)
@@ -34,12 +39,15 @@ class TradePointEditForm:
     # Сколько товаров удалится вместе с точкой — для окна подтверждения
     products_count: int
     cities: tuple[CityOption, ...]
+    categories: tuple[CategoryOption, ...]
 
 
 async def load_edit_form(
     session: AsyncSession, seller_id: uuid.UUID, trade_point_id: uuid.UUID | None
 ) -> TradePointEditForm:
-    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    trade_point = await find_seller_trade_point(
+        session, seller_id, trade_point_id, with_categories=True
+    )
     rejection = None
     if trade_point.moderation_status == ModerationStatus.REJECTED:
         rejection = await find_rejection_notice(
@@ -56,6 +64,7 @@ async def load_edit_form(
         values=trade_point_input_from(trade_point),
         products_count=await count_point_products(session, trade_point.id),
         cities=await list_city_options(session),
+        categories=await list_category_options(session),
     )
 
 
@@ -68,11 +77,26 @@ async def update_trade_point(
     now: datetime,
 ) -> bool:
     trade_point = await find_seller_trade_point(
-        session, seller_id, trade_point_id, for_update=True
+        session, seller_id, trade_point_id, for_update=True, with_categories=True
     )
+    # id — заранее: после отката точки сохранения атрибуты точки устаревают,
+    # и чтение пошло бы в базу
+    own_id = trade_point.id
     fields = parse_trade_point_input(raw)
     await ensure_city_exists(session, fields.city_id)
-    sent_to_moderation = apply_trade_point_fields(trade_point, fields, now)
+    categories = await find_trade_point_categories(session, fields.category_ids)
+    await ensure_slug_free(session, fields.slug, except_trade_point_id=own_id)
+    try:
+        # Правка — в точке сохранения (SAVEPOINT): если ссылку заняла другая
+        # точка между проверкой и записью, UNIQUE в базе откатит только правку,
+        # а блокировка точки и продавец для страницы останутся. Тогда та же
+        # проверка покажет ошибку под полем «Ссылка»; если ссылка свободна,
+        # причина другая — ошибка идёт дальше
+        async with session.begin_nested():
+            sent_to_moderation = apply_trade_point_fields(trade_point, fields, categories, now)
+    except IntegrityError:
+        await ensure_slug_free(session, fields.slug, except_trade_point_id=own_id)
+        raise
     await session.commit()
     return sent_to_moderation
 

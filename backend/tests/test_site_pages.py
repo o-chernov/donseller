@@ -246,10 +246,22 @@ def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Редакция от 02.12.2026" in response.text
+    assert "Редакция от 04.12.2026" in response.text
     assert "[" not in response.text
 
 
 def test_static_files_are_served(client: TestClient) -> None:
     assert client.get("/static/css/site.css").status_code == 200
     assert client.get("/static/img/logo-mark.svg").status_code == 200
+
+
+# Политика: в поиске её нет (noindex), по ссылке открывается. Плашка
+# говорит, что проект в разработке. Данные продавцов в ней названы
+def test_privacy_page_is_not_indexed_and_names_seller_data(client: TestClient) -> None:
+    response = client.get("/privacy")
+    page = parse_page(response.text)
+
+    assert response.status_code == 200
+    assert {"name": "robots", "content": "noindex"} in page.metas
+    assert "Donseller в разработке" in response.text
+    assert "статус продавца (ИП, организация или самозанятый) и ИНН" in response.text

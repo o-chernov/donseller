@@ -1,11 +1,13 @@
 {% from "site/templates/icons.html" import icon %}
-{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_moderation_name, moderation_badge, payment_method_name %}
+{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_moderation_name, moderation_badge, payment_method_name, legal_status_name %}
 {% from "seller_app/templates/opening_hours.html" import day_text, week_list %}
 {% from "seller_app/templates/rejection_notice.html" import rejection_block %}
 
-{# Шапка точки: название, тип, статус проверки, отказ с причиной, адрес,
-   время работы сегодня и по дням, оплата, описание. «Часы по дням»
-   и «Описание» раскрываются элементом details — без JavaScript.
+{# Шапка точки: название, статус проверки, отказ с причиной, направления,
+   тип и адрес, время работы сегодня и по дням, оплата, ссылка, продавец,
+   описание. «Часы по дням» и «Описание» раскрываются элементом details —
+   без JavaScript. Ссылка — текстом: публичной страницы точки ещё нет.
+   Статуса и ИНН нет только у точек, созданных до этих полей.
    card — TradePointCard из сервиса, today — сегодняшний день недели
    по Москве #}
 {% macro trade_point_header(card, weekdays, today) -%}
@@ -16,6 +18,12 @@
     </div>
     {% if card.moderation_status == "rejected" %}
       {{ rejection_block(card.rejection, "Точка не прошла проверку", "Исправьте данные и сохраните — точка снова уйдёт на проверку.") }}
+    {% endif %}
+    {% if card.category_names %}
+      <p class="trade-point-card__line">
+        {{ icon("catalog") }}
+        <span>Направления: {{ card.category_names | join(", ") }}</span>
+      </p>
     {% endif %}
     <p class="trade-point-card__line">
       {{ icon("map-pin") }}
@@ -29,6 +37,16 @@
         Сегодня: {{ day_text(card.opening_hours.for_weekday(today)) }}{% if card.payment_methods %} · Оплата: {% for method in card.payment_methods %}{{ payment_method_name(method) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
       </span>
     </p>
+    <p class="trade-point-card__line">
+      {{ icon("link") }}
+      <span>Ссылка: donseller.ru/{{ card.slug }} <span class="trade-point-card__hint">— заработает вместе с каталогом для покупателей</span></span>
+    </p>
+    {% if card.legal_status %}
+      <p class="trade-point-card__line">
+        {{ icon("store") }}
+        <span>{{ legal_status_name(card.legal_status) }} · ИНН {{ card.inn }}</span>
+      </p>
+    {% endif %}
     <details class="trade-point-card__details">
       <summary>Часы по дням</summary>
       {{ week_list(card.opening_hours, weekdays, today) }}

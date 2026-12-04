@@ -12,6 +12,7 @@ from app.core.show_more import normalize_shown
 from app.core.text_input import clean_single_line, search_key
 from app.modules.catalog.domain.city import find_city_name
 from app.modules.catalog.domain.errors import ProductNotFound
+from app.modules.catalog.domain.legal_status import LegalStatus
 from app.modules.catalog.domain.moderation import ModeratedItemKind, ModerationStatus
 from app.modules.catalog.domain.moderation_decision import (
     RejectionNotice,
@@ -127,6 +128,9 @@ def parse_filters(
 class TradePointCard:
     id: uuid.UUID
     name: str
+    slug: str
+    # Направления — названия категорий в порядке списка
+    category_names: tuple[str, ...]
     kind: TradePointKind
     city_name: str
     address: str | None
@@ -135,6 +139,9 @@ class TradePointCard:
     opening_hours_note: str | None
     payment_methods: tuple[PaymentMethod, ...]
     description: str | None
+    # Пусты только у точек, созданных до этих полей
+    legal_status: LegalStatus | None
+    inn: str | None
     moderation_status: ModerationStatus
     moderation_requested_at: datetime
     # Причина отказа, если точка отклонена и решение есть в журнале
@@ -149,6 +156,8 @@ class ProductRow:
     category_name: str
     brand: str | None
     origin: str | None
+    # Начало описания показывает строка; пусто только у старых товаров
+    description: str | None
     price: Decimal
     price_unit: PriceUnit
     availability: Availability
@@ -156,6 +165,8 @@ class ProductRow:
     moderation_status: ModerationStatus
     # Причина отказа, если товар отклонён и решение есть в журнале
     rejection: RejectionNotice | None
+    # Когда товар менялся в последний раз — в том числе быстрыми действиями
+    updated_at: datetime
 
 
 @dataclass(frozen=True)
@@ -188,7 +199,9 @@ async def load_trade_point_page(
     trade_point_id: uuid.UUID | None,
     filters: ProductFilters,
 ) -> TradePointPage:
-    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    trade_point = await find_seller_trade_point(
+        session, seller_id, trade_point_id, with_categories=True
+    )
     categories = await list_category_options(session)
     category_names = {category.id: category.name for category in categories}
     tariff = await find_seller_tariff(session, seller_id)
@@ -245,6 +258,8 @@ async def load_trade_point_page(
         trade_point=TradePointCard(
             id=trade_point.id,
             name=trade_point.name,
+            slug=trade_point.slug,
+            category_names=tuple(category.name for category in trade_point.categories),
             kind=trade_point.kind,
             city_name=await find_city_name(session, trade_point.city_id) or "",
             address=trade_point.address,
@@ -253,6 +268,8 @@ async def load_trade_point_page(
             opening_hours_note=trade_point.opening_hours_note,
             payment_methods=tuple(PaymentMethod(method) for method in trade_point.payment_methods),
             description=trade_point.description,
+            legal_status=trade_point.legal_status,
+            inn=trade_point.inn,
             moderation_status=trade_point.moderation_status,
             moderation_requested_at=trade_point.moderation_requested_at,
             rejection=trade_point_rejection,
@@ -267,12 +284,14 @@ async def load_trade_point_page(
                 category_name=category_names.get(product.category_id, ""),
                 brand=product.brand,
                 origin=product.origin,
+                description=product.description,
                 price=product.price,
                 price_unit=product.price_unit,
                 availability=product.availability,
                 is_hidden=product.is_hidden,
                 moderation_status=product.moderation_status,
                 rejection=product_rejections.get(product.id),
+                updated_at=product.updated_at,
             )
             for product in shown_products
         ),

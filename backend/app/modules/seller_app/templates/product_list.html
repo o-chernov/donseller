@@ -44,8 +44,8 @@
     </select>
     <select class="form-field__input" name="visibility" aria-label="Видимость">
       <option value="">Видимость: все</option>
-      <option value="shown"{% if filters.visibility == "shown" %} selected{% endif %}>Показанные</option>
-      <option value="hidden"{% if filters.visibility == "hidden" %} selected{% endif %}>Скрытые</option>
+      <option value="shown"{% if filters.visibility == "shown" %} selected{% endif %}>Видят покупатели</option>
+      <option value="hidden"{% if filters.visibility == "hidden" %} selected{% endif %}>Скрыты от покупателей</option>
     </select>
     <div class="product-filters__actions">
       <button class="button button--secondary button--small" type="submit">{{ icon("search") }}Найти</button>
@@ -56,7 +56,8 @@
   </form>
 {%- endmacro %}
 
-{# Окно удаления: сначала варианты мягче — «Нет в наличии» и «Скрыть»
+{# Окно удаления: сначала варианты мягче — «Нет в наличии» и «Скрыть
+   от покупателей»
    (только те, что ещё не стоят), затем «Удалить насовсем». popover —
    без JavaScript #}
 {% macro delete_dialog(page, product, csrf_token) -%}
@@ -81,7 +82,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
               {{ filter_fields(page.filters) }}
               <input type="hidden" name="value" value="hidden" />
-              <button class="button button--secondary button--full-width" type="submit">{{ icon("eye-off") }}Скрыть</button>
+              <button class="button button--secondary button--full-width" type="submit">{{ icon("eye-off") }}Скрыть от покупателей</button>
               <p class="dialog__hint">Товар увидите только вы и администраторы. Вернуть можно в любой момент.</p>
             </form>
           {% endif %}
@@ -118,49 +119,60 @@
   </div>
 {%- endmacro %}
 
-{# Строка товара. id — для toggle-form.js (замена строки), row-N —
-   якорь для «Показать ещё» #}
+{# Строка товара: название, категория, бренд, страна, начало описания (две
+   строки, остальное — в правке) и дата изменения. id — для toggle-form.js
+   (замена строки), row-N — якорь для «Показать ещё» #}
 {% macro product_row(page, product, number, csrf_token) -%}
   {%- set product_path = "/account/points/" ~ page.trade_point.id ~ "/products/" ~ product.id %}
   <li class="product-row{% if product.is_hidden %} product-row--hidden{% endif %}{% if product.availability == 'out_of_stock' %} product-row--out-of-stock{% endif %}" id="product-{{ product.id }}">
     <div class="product-row__main">
       <a class="product-row__name" id="row-{{ number }}" href="{{ product_path }}/edit">{{ product.name }}</a>
       <p class="product-row__meta">{{ product.category_name }}{% if product.brand %} · {{ product.brand }}{% endif %}{% if product.origin %} · {{ product.origin }}{% endif %}</p>
+      {% if product.description %}
+        <p class="product-row__description">{{ product.description | truncate(300, end="…") }}</p>
+      {% endif %}
+      <p class="product-row__updated">Изменён {{ product.updated_at | display_date }}</p>
       {% if product.moderation_status == "rejected" %}
         {{ product_rejection(product, product_path) }}
       {% endif %}
     </div>
     <p class="product-row__price">{{ price_with_unit(product.price, product.price_unit) }}</p>
-    <div class="product-row__badges">
-      {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
-      {% if product.is_hidden %}<span class="status-badge status-badge--hidden">Скрыт</span>{% endif %}
-    </div>
-    <div class="product-row__actions">
-      <form class="inline-action" method="post" action="{{ product_path }}/availability" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-        {{ filter_fields(page.filters) }}
-        {% if product.availability == "in_stock" %}
-          <input type="hidden" name="value" value="out_of_stock" />
-          <button class="availability-toggle availability-toggle--in-stock" type="submit" aria-label="В наличии. Отметить «Нет в наличии»">В наличии</button>
-        {% else %}
-          <input type="hidden" name="value" value="in_stock" />
-          <button class="availability-toggle availability-toggle--out-of-stock" type="submit" aria-label="Нет в наличии. Вернуть в наличие">Нет в наличии</button>
-        {% endif %}
-      </form>
-      <form class="inline-action" method="post" action="{{ product_path }}/visibility" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-        {{ filter_fields(page.filters) }}
-        {% if product.is_hidden %}
-          <input type="hidden" name="value" value="shown" />
-          <button class="row-action" type="submit">{{ icon("eye") }}<span>Показать</span></button>
-        {% else %}
-          <input type="hidden" name="value" value="hidden" />
-          <button class="row-action" type="submit">{{ icon("eye-off") }}<span>Скрыть</span></button>
-        {% endif %}
-      </form>
-      <a class="row-action" href="{{ product_path }}/edit">{{ icon("pencil") }}<span>Изменить</span></a>
-      <button class="row-action row-action--danger" type="button" popovertarget="delete-{{ product.id }}">{{ icon("trash") }}<span>Удалить</span></button>
-      {{ delete_dialog(page, product, csrf_token) }}
+    {# Значки и действия — отдельной строкой на всю ширину: длинные подписи
+       кнопок не сжимают название и описание #}
+    <div class="product-row__footer">
+      <div class="product-row__badges">
+        {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
+        {% if product.is_hidden %}<span class="status-badge status-badge--hidden">Скрыт от покупателей</span>{% endif %}
+      </div>
+      <div class="product-row__actions">
+        <form class="inline-action" method="post" action="{{ product_path }}/availability" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          {{ filter_fields(page.filters) }}
+          {% if product.availability == "in_stock" %}
+            <input type="hidden" name="value" value="out_of_stock" />
+            <button class="availability-toggle availability-toggle--in-stock" type="submit" aria-label="В наличии. Отметить «Нет в наличии»">В наличии</button>
+          {% else %}
+            <input type="hidden" name="value" value="in_stock" />
+            <button class="availability-toggle availability-toggle--out-of-stock" type="submit" aria-label="Нет в наличии. Вернуть в наличие">Нет в наличии</button>
+          {% endif %}
+        </form>
+        <form class="inline-action" method="post" action="{{ product_path }}/visibility" data-toggle-form="product-{{ product.id }}" data-success-path="/account/points/{{ page.trade_point.id }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          {{ filter_fields(page.filters) }}
+          {# Подсказка при наведении объясняет, где скрыт товар: на телефоне
+             наведения нет, поэтому то же сказано и в подписи кнопки #}
+          {% if product.is_hidden %}
+            <input type="hidden" name="value" value="shown" />
+            <button class="row-action" type="submit" title="Покупатели снова увидят товар, если он прошёл проверку">{{ icon("eye") }}<span>Показать покупателям</span></button>
+          {% else %}
+            <input type="hidden" name="value" value="hidden" />
+            <button class="row-action" type="submit" title="Покупатели не увидят товар. Он останется в вашем списке, вернуть можно в любой момент">{{ icon("eye-off") }}<span>Скрыть от покупателей</span></button>
+          {% endif %}
+        </form>
+        <a class="row-action" href="{{ product_path }}/edit">{{ icon("pencil") }}<span>Изменить</span></a>
+        <button class="row-action row-action--danger" type="button" popovertarget="delete-{{ product.id }}">{{ icon("trash") }}<span>Удалить</span></button>
+        {{ delete_dialog(page, product, csrf_token) }}
+      </div>
     </div>
   </li>
 {%- endmacro %}

@@ -3,6 +3,10 @@
 {% from "seller_app/templates/product_form.html" import product_form %}
 {% set page_title = "Новый товар" %}
 
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+{% endblock %}
+
 {# Новый товар — только у одобренной точки. Пока точка на проверке,
    вместо формы объяснение #}
 {% block section %}

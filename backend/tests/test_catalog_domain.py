@@ -11,16 +11,27 @@ from app.core.templating import display_price
 from app.core.text_input import clean_multiline, clean_single_line, search_key
 from app.modules.catalog.domain.errors import (
     AddressRequired,
+    ConditionNotAccepted,
+    ConditionRequired,
+    InnInvalid,
+    LegalStatusRequired,
     ModerationItemChanged,
     OpeningHoursEmpty,
     OpeningHoursInvalid,
     PaymentMethodInvalid,
     PriceInvalid,
+    ProductDescriptionInvalid,
     RejectionCommentRequired,
     RejectionCommentTooLong,
     RejectionReasonRequired,
+    TradePointCategoriesInvalid,
+    TradePointDescriptionInvalid,
     TradePointNameInvalid,
+    TradePointSlugInvalid,
+    TradePointSlugTaken,
 )
+from app.modules.catalog.domain.item_condition import ItemCondition, parse_condition
+from app.modules.catalog.domain.legal_status import LegalStatus, parse_inn
 from app.modules.catalog.domain.moderation import (
     ModeratedItemKind,
     ModerationStatus,
@@ -40,18 +51,23 @@ from app.modules.catalog.domain.product import (
     PriceUnit,
     Product,
     ProductFields,
+    ProductInput,
     apply_product_fields,
     parse_price,
+    parse_product_input,
     price_for_form,
 )
+from app.modules.catalog.domain.product_category import ProductCategory
 from app.modules.catalog.domain.trade_point import (
     TradePoint,
     TradePointInput,
     apply_trade_point_fields,
     parse_trade_point_input,
+    trade_point_moderated_content,
 )
 from app.modules.seller_app.domain.trade_point_opening import OpeningBlock, find_opening_block
 from app.modules.tariffs.domain.tariff import Tariff, find_seller_tariff
+from conftest import TEST_INN_10_DIGITS, TEST_INN_12_DIGITS
 
 # Правила каталога без базы: часы работы, цена, очистка ввода, повторная
 # проверка после правки, тариф и условия открытия точки
@@ -59,6 +75,9 @@ from app.modules.tariffs.domain.tariff import Tariff, find_seller_tariff
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 WORKDAY = DayInput(opens="08:00", closes="17:00")
 DAY_OFF = DayInput(is_closed=True)
+# Категории справочника без базы: направления точки
+PLUMBING = ProductCategory(id=uuid.uuid4(), name="Сантехника", position=6)
+REPAIR = ProductCategory(id=uuid.uuid4(), name="Строительство и ремонт", position=7)
 
 
 def _week(**days: DayInput) -> tuple[DayInput, ...]:
@@ -68,11 +87,17 @@ def _week(**days: DayInput) -> tuple[DayInput, ...]:
 def _trade_point_input(**overrides: object) -> TradePointInput:
     values: dict[str, object] = {
         "name": "Сантехника у Сергея",
+        "slug": "santehnika-u-sergeya",
+        "goods_condition": "new",
+        "category_ids": (str(PLUMBING.id),),
         "kind": "store",
         "city_id": str(uuid.uuid4()),
         "address": "ул. Артёма, 1",
         "opening_hours": _week(sun=DAY_OFF),
         "payment_methods": ("cash",),
+        "description": "Унитазы, ванны и смесители в наличии",
+        "legal_status": "individual_entrepreneur",
+        "inn": TEST_INN_12_DIGITS,
     }
     values.update(overrides)
     return TradePointInput(**values)  # type: ignore[arg-type]
@@ -237,7 +262,9 @@ def test_payment_methods_keep_list_order_without_repeats() -> None:
 
 def _approved_trade_point() -> TradePoint:
     trade_point = TradePoint(id=uuid.uuid4(), seller_id=uuid.uuid4())
-    apply_trade_point_fields(trade_point, parse_trade_point_input(_trade_point_input()), NOW)
+    apply_trade_point_fields(
+        trade_point, parse_trade_point_input(_trade_point_input()), [PLUMBING], NOW
+    )
     trade_point.moderation_status = ModerationStatus.APPROVED
     return trade_point
 
@@ -249,6 +276,7 @@ def test_changing_hours_keeps_approval() -> None:
     sent = apply_trade_point_fields(
         trade_point,
         parse_trade_point_input(_trade_point_input(opening_hours=_week(sat=DAY_OFF, sun=DAY_OFF))),
+        [PLUMBING],
         later,
     )
 
@@ -261,7 +289,10 @@ def test_changing_text_sends_to_moderation_again() -> None:
     later = NOW + timedelta(hours=1)
 
     sent = apply_trade_point_fields(
-        trade_point, parse_trade_point_input(_trade_point_input(name="Сантехника и плитка")), later
+        trade_point,
+        parse_trade_point_input(_trade_point_input(name="Сантехника и плитка")),
+        [PLUMBING],
+        later,
     )
 
     assert sent
@@ -274,7 +305,7 @@ def test_saving_rejected_trade_point_resubmits_it() -> None:
     trade_point.moderation_status = ModerationStatus.REJECTED
 
     sent = apply_trade_point_fields(
-        trade_point, parse_trade_point_input(_trade_point_input()), NOW
+        trade_point, parse_trade_point_input(_trade_point_input()), [PLUMBING], NOW
     )
 
     assert sent
@@ -331,13 +362,15 @@ def test_rejection_comment_rules() -> None:
 def _product_fields(**overrides: object) -> ProductFields:
     values: dict[str, object] = {
         "name": "Унитаз-компакт",
+        "condition": ItemCondition.NEW,
         "category_id": uuid.uuid4(),
         "price": Decimal("12500"),
         "price_unit": PriceUnit.PIECE,
         "availability": Availability.IN_STOCK,
         "brand": "Cersanit",
         "origin": None,
-        "description": None,
+        "description": "Сиденье с микролифтом, выпуск в стену",
+        "has_marking_code": False,
     }
     values.update(overrides)
     return ProductFields(**values)  # type: ignore[arg-type]
@@ -382,3 +415,155 @@ def test_errors_carry_form_fields() -> None:
     # Ошибка поля показывается под полем: поле задано в классе ошибки
     errors: list[AppError] = [AddressRequired(), OpeningHoursInvalid(day="mon")]
     assert [error.field for error in errors] == ["address", "opening_hours"]
+
+
+# Новые поля точки: состояние товаров, направления, описание, статус и ИНН
+
+
+def test_only_new_goods_are_accepted() -> None:
+    assert parse_condition("new") == ItemCondition.NEW
+    with pytest.raises(ConditionNotAccepted):
+        parse_condition("used")
+    with pytest.raises(ConditionRequired):
+        parse_condition("")
+    with pytest.raises(ConditionRequired):
+        parse_condition("refurbished")
+
+
+def test_used_goods_point_is_rejected_with_other_errors() -> None:
+    with pytest.raises(ValidationFailed) as failure:
+        parse_trade_point_input(_trade_point_input(goods_condition="used", name="С"))
+
+    assert _codes(failure) == {ConditionNotAccepted.code, TradePointNameInvalid.code}
+
+
+@pytest.mark.parametrize(
+    "category_ids",
+    [
+        (),
+        ("not-a-uuid",),
+        tuple(str(uuid.uuid4()) for _ in range(4)),
+    ],
+)
+def test_one_to_three_categories_are_needed(category_ids: tuple[str, ...]) -> None:
+    with pytest.raises(ValidationFailed) as failure:
+        parse_trade_point_input(_trade_point_input(category_ids=category_ids))
+
+    assert _codes(failure) == {TradePointCategoriesInvalid.code}
+    assert failure.value.errors[0].params == {"min_count": 1, "max_count": 3}
+
+
+def test_repeated_category_counts_once() -> None:
+    fields = parse_trade_point_input(
+        _trade_point_input(category_ids=(str(PLUMBING.id), str(REPAIR.id), str(PLUMBING.id)))
+    )
+
+    assert fields.category_ids == (PLUMBING.id, REPAIR.id)
+
+
+@pytest.mark.parametrize("description", ["", "   ", "Сантехника", "я" * 1001])
+def test_trade_point_description_is_required_from_20_characters(description: str) -> None:
+    with pytest.raises(ValidationFailed) as failure:
+        parse_trade_point_input(_trade_point_input(description=description))
+
+    assert _codes(failure) == {TradePointDescriptionInvalid.code}
+    assert failure.value.errors[0].params == {"min_length": 20, "max_length": 1000}
+
+
+def test_legal_status_and_inn_are_required() -> None:
+    with pytest.raises(ValidationFailed) as failure:
+        parse_trade_point_input(_trade_point_input(legal_status="", inn=""))
+
+    assert _codes(failure) == {LegalStatusRequired.code, InnInvalid.code}
+
+
+def test_inn_length_depends_on_legal_status() -> None:
+    assert parse_inn(TEST_INN_10_DIGITS, LegalStatus.ORGANIZATION) == TEST_INN_10_DIGITS
+    # Пробелы, в том числе неразрывные, убираются
+    assert parse_inn(" 0012 3456 7887 ", LegalStatus.SELF_EMPLOYED) == TEST_INN_12_DIGITS
+
+    with pytest.raises(InnInvalid) as organization_with_12_digits:
+        parse_inn(TEST_INN_12_DIGITS, LegalStatus.ORGANIZATION)
+    with pytest.raises(InnInvalid) as entrepreneur_with_10_digits:
+        parse_inn(TEST_INN_10_DIGITS, LegalStatus.INDIVIDUAL_ENTREPRENEUR)
+    with pytest.raises(InnInvalid) as without_status:
+        parse_inn("123", None)
+
+    assert organization_with_12_digits.value.params == {"length": 10}
+    assert entrepreneur_with_10_digits.value.params == {"length": 12}
+    assert without_status.value.params == {"length": None}
+
+
+def test_slug_errors_are_reported_with_other_errors() -> None:
+    with pytest.raises(ValidationFailed) as invalid:
+        parse_trade_point_input(_trade_point_input(slug="мой-магазин", name="С"))
+    with pytest.raises(ValidationFailed) as reserved:
+        parse_trade_point_input(_trade_point_input(slug="donetsk"))
+
+    assert _codes(invalid) == {TradePointSlugInvalid.code, TradePointNameInvalid.code}
+    assert _codes(reserved) == {TradePointSlugTaken.code}
+
+
+def test_moderated_content_has_slug_categories_and_seller() -> None:
+    trade_point = _approved_trade_point()
+
+    content = trade_point_moderated_content(trade_point)
+
+    assert content["slug"] == "santehnika-u-sergeya"
+    assert content["categories"] == "Сантехника"
+    assert content["legal_status"] == "individual_entrepreneur"
+    assert content["inn"] == TEST_INN_12_DIGITS
+
+
+@pytest.mark.parametrize(
+    ("overrides", "categories"),
+    [
+        ({"slug": "santehnika-donetsk"}, [PLUMBING]),
+        ({"category_ids": (str(PLUMBING.id), str(REPAIR.id))}, [PLUMBING, REPAIR]),
+        ({"legal_status": "organization", "inn": TEST_INN_10_DIGITS}, [PLUMBING]),
+    ],
+    ids=["slug", "categories", "inn"],
+)
+def test_slug_categories_and_inn_change_sends_to_moderation_again(
+    overrides: dict[str, object], categories: list[ProductCategory]
+) -> None:
+    trade_point = _approved_trade_point()
+    later = NOW + timedelta(hours=1)
+
+    sent = apply_trade_point_fields(
+        trade_point, parse_trade_point_input(_trade_point_input(**overrides)), categories, later
+    )
+
+    assert sent
+    assert trade_point.moderation_status == ModerationStatus.PENDING
+
+
+# Новые поля товара: состояние, описание, отметка маркировки
+
+
+def test_product_needs_new_condition_and_description() -> None:
+    with pytest.raises(ValidationFailed) as failure:
+        parse_product_input(
+            ProductInput(
+                name="Унитаз-компакт",
+                condition="used",
+                category_id=str(uuid.uuid4()),
+                price="12500",
+                description="Новый",
+            )
+        )
+
+    assert _codes(failure) == {ConditionNotAccepted.code, ProductDescriptionInvalid.code}
+    assert {error.code: error.params for error in failure.value.errors}[
+        ProductDescriptionInvalid.code
+    ] == {"min_length": 20, "max_length": 3000}
+
+
+def test_product_marking_change_keeps_approval() -> None:
+    product = Product(id=uuid.uuid4(), trade_point_id=uuid.uuid4(), is_hidden=False)
+    apply_product_fields(product, _product_fields(), NOW)
+    product.moderation_status = ModerationStatus.APPROVED
+
+    assert not apply_product_fields(product, _product_fields(has_marking_code=True), NOW)
+    assert product.has_marking_code
+    assert product.moderation_status == ModerationStatus.APPROVED

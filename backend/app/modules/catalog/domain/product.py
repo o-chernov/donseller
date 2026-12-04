@@ -21,11 +21,12 @@ from app.modules.catalog.domain.errors import (
     OriginTooLong,
     PriceInvalid,
     PriceUnitRequired,
-    ProductDescriptionTooLong,
+    ProductDescriptionInvalid,
     ProductNameInvalid,
     ProductNotFound,
     VisibilityInvalid,
 )
+from app.modules.catalog.domain.item_condition import ItemCondition, parse_condition
 from app.modules.catalog.domain.moderation import (
     ModeratedItemKind,
     ModerationStatus,
@@ -37,12 +38,15 @@ from app.modules.catalog.domain.trade_point import TradePoint
 
 # Товар торговой точки. Три независимых состояния — три колонки: проверка
 # (moderation_status), наличие (availability) и скрытие продавцом (is_hidden).
+# Состояние товара (новый, б/у) и отметка маркировки — свои колонки.
 # Фото, характеристики и отзывы появятся своими таблицами со ссылкой на товар
 
 NAME_MIN_LENGTH = 2
 NAME_MAX_LENGTH = 120
 BRAND_MAX_LENGTH = 60
 ORIGIN_MAX_LENGTH = 60
+# Описание обязательно: без нижней границы прошло бы и «.»
+DESCRIPTION_MIN_LENGTH = 20
 DESCRIPTION_MAX_LENGTH = 3000
 # Цена — в рублях с копейками. Верхняя граница — то, что помещается
 # в NUMERIC(12, 2) с запасом на восемь разрядов рублей
@@ -100,10 +104,17 @@ class Product(Base):
     # Название для поиска (core/text_input.search_key). Без предела длины:
     # нижний регистр может удлинить строку («ß» → «ss»)
     search_key: Mapped[str]
+    # Пусто только у товаров, созданных раньше правила «описание обязательно»
     description: Mapped[str | None] = mapped_column(String(DESCRIPTION_MAX_LENGTH))
     brand: Mapped[str | None] = mapped_column(String(BRAND_MAX_LENGTH))
-    # Страна или регион происхождения, свободным текстом
+    # Страна-изготовитель, свободным текстом. Имя колонки прежнее: ключ origin
+    # записан в копиях журнала проверок
     origin: Mapped[str | None] = mapped_column(String(ORIGIN_MAX_LENGTH))
+    # Новый или б/у. Принимаются только новые (item_condition.py)
+    condition: Mapped[ItemCondition]
+    # Продавец отметил, что на товаре есть код маркировки «Честный знак».
+    # Donseller код не проверяет
+    has_marking_code: Mapped[bool] = mapped_column(default=False)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     price_unit: Mapped[PriceUnit]
     availability: Mapped[Availability]
@@ -117,11 +128,12 @@ class Product(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
-# Форма товара, как её прислал браузер: всё строками. Новый товар —
-# по умолчанию «шт.» и «в наличии»
+# Форма товара, как её прислал браузер: строки и отметка маркировки. Новый
+# товар — по умолчанию «новый», «шт.» и «в наличии»
 @dataclass(frozen=True)
 class ProductInput:
     name: str = ""
+    condition: str = ItemCondition.NEW.value
     category_id: str = ""
     price: str = ""
     price_unit: str = DEFAULT_PRICE_UNIT.value
@@ -129,19 +141,22 @@ class ProductInput:
     brand: str = ""
     origin: str = ""
     description: str = ""
+    has_marking_code: bool = False
 
 
 # Проверенные поля товара
 @dataclass(frozen=True)
 class ProductFields:
     name: str
+    condition: ItemCondition
     category_id: uuid.UUID
     price: Decimal
     price_unit: PriceUnit
     availability: Availability
     brand: str | None
     origin: str | None
-    description: str | None
+    description: str
+    has_marking_code: bool
 
 
 def parse_price(raw_price: str) -> Decimal:
@@ -191,6 +206,12 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
     if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
         errors.append(ProductNameInvalid(min_length=NAME_MIN_LENGTH, max_length=NAME_MAX_LENGTH))
 
+    condition: ItemCondition | None = None
+    try:
+        condition = parse_condition(raw.condition)
+    except AppError as error:
+        errors.append(error)
+
     category_id = parse_uuid(raw.category_id)
     if category_id is None:
         errors.append(CategoryRequired())
@@ -219,17 +240,26 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
     origin = _optional_text(
         clean_single_line(raw.origin), ORIGIN_MAX_LENGTH, OriginTooLong(max_length=ORIGIN_MAX_LENGTH), errors
     )
-    description = _optional_text(
-        clean_multiline(raw.description),
-        DESCRIPTION_MAX_LENGTH,
-        ProductDescriptionTooLong(max_length=DESCRIPTION_MAX_LENGTH),
-        errors,
-    )
+    description = clean_multiline(raw.description)
+    if not DESCRIPTION_MIN_LENGTH <= len(description) <= DESCRIPTION_MAX_LENGTH:
+        errors.append(
+            ProductDescriptionInvalid(
+                min_length=DESCRIPTION_MIN_LENGTH, max_length=DESCRIPTION_MAX_LENGTH
+            )
+        )
 
-    if errors or category_id is None or price is None or price_unit is None or availability is None:
+    if (
+        errors
+        or condition is None
+        or category_id is None
+        or price is None
+        or price_unit is None
+        or availability is None
+    ):
         raise ValidationFailed(errors)
     return ProductFields(
         name=name,
+        condition=condition,
         category_id=category_id,
         price=price,
         price_unit=price_unit,
@@ -237,6 +267,7 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
         brand=brand,
         origin=origin,
         description=description,
+        has_marking_code=raw.has_marking_code,
     )
 
 
@@ -244,6 +275,7 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
 def product_input_from(product: Product) -> ProductInput:
     return ProductInput(
         name=product.name,
+        condition=product.condition,
         category_id=str(product.category_id),
         price=price_for_form(product.price),
         price_unit=product.price_unit,
@@ -251,12 +283,13 @@ def product_input_from(product: Product) -> ProductInput:
         brand=product.brand or "",
         origin=product.origin or "",
         description=product.description or "",
+        has_marking_code=product.has_marking_code,
     )
 
 
 # Текст, который проверяет модерация: его правка отправляет товар на проверку
-# снова, а копия уходит в журнал решений. Цена, единица, наличие, категория
-# и скрытие меняются без проверки
+# снова, а копия уходит в журнал решений. Цена, единица, наличие, категория,
+# состояние, отметка маркировки и скрытие меняются без проверки
 def product_moderated_content(product: Product) -> dict[str, str | None]:
     return {
         "name": product.name,
@@ -280,6 +313,7 @@ def product_moderation_subject(product: Product, seller_id: uuid.UUID) -> Modera
 def _assign_fields(product: Product, fields: ProductFields) -> None:
     product.name = fields.name
     product.search_key = search_key(fields.name)
+    product.condition = fields.condition
     product.category_id = fields.category_id
     product.price = fields.price
     product.price_unit = fields.price_unit
@@ -287,6 +321,7 @@ def _assign_fields(product: Product, fields: ProductFields) -> None:
     product.brand = fields.brand
     product.origin = fields.origin
     product.description = fields.description
+    product.has_marking_code = fields.has_marking_code
 
 
 # Новый товар — сразу «на проверке», не скрыт. Коммитит вызвавший сервис

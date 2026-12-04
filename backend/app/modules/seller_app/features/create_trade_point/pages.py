@@ -14,6 +14,7 @@ from app.modules.catalog.domain.trade_point import TradePointInput
 from app.modules.seller_app.features.create_trade_point.service import (
     create_trade_point,
     find_opening_state,
+    list_form_categories,
     list_form_cities,
     new_trade_point_input,
 )
@@ -46,6 +47,7 @@ async def _page(
             "state": await find_opening_state(session, seller.id),
             "values": values,
             "cities": await list_form_cities(session),
+            "categories": await list_form_categories(session),
             "choices": trade_point_form_choices(),
         },
         errors or [],

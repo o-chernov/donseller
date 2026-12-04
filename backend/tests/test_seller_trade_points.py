@@ -20,6 +20,7 @@ from conftest import (
     sign_in_as,
     trade_point_form,
     trade_point_id_from,
+    trade_point_slug,
 )
 
 # «Моя точка»: создание точки (подтверждённый email, предел тарифа), статус
@@ -52,8 +53,9 @@ def _status(trade_point_id: str) -> str:
     )[0]["moderation_status"]
 
 
+# Правка формой: ссылка — прежняя, если тест не меняет её сам
 def _edit(client: TestClient, trade_point_id: str, **overrides: object):
-    form = trade_point_form(**overrides)
+    form = trade_point_form(**{"slug": trade_point_slug(trade_point_id), **overrides})
     form["csrf_token"] = csrf_token_from(client, "/account/settings")
     return client.post(
         f"/account/points/{trade_point_id}/edit", data=form, follow_redirects=False

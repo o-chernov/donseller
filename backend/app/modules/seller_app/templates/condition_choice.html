@@ -1,0 +1,30 @@
+{% from "site/templates/messages.html" import field_error %}
+{% from "site/templates/support_contacts.html" import support_contacts %}
+
+{# Состояние товаров — вкладки «Новые / Б/у» у точки и «Новый / Б/у»
+   у товара. Состояния, которые Donseller сейчас не принимает
+   (choices.blocked_conditions), форма показывает. При их выборе:
+   - CSS показывает объяснение с контактами администрации и прячет кнопку
+     сохранения (site.css, :has);
+   - blocked-choice.js ещё и выключает кнопку, чтобы форму не отправил Enter;
+   - сервер отклонит такую форму ошибкой под полем.
+   Текст объяснения передаёт вызывающий ({% call %}), name_macro — названия
+   вариантов #}
+{% macro condition_choice(legend, value, choices, field_errors, name_macro) -%}
+  <fieldset class="segmented-choice"{% if field_errors.condition %} aria-describedby="condition-error"{% endif %}>
+    <legend class="form-field__label">{{ legend }}</legend>
+    <div class="segmented-choice__options">
+      {% for condition in choices.conditions %}
+        <label class="segmented-choice__option">
+          <input class="segmented-choice__input" type="radio" name="condition" value="{{ condition }}" required{% if value == condition %} checked{% endif %}{% if condition in choices.blocked_conditions %} data-blocked-choice aria-describedby="condition-blocked"{% endif %} />
+          <span>{{ name_macro(condition) }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    <div class="blocked-choice-notice" id="condition-blocked">
+      {{ caller() }}
+      <div class="blocked-choice-notice__contacts">{{ support_contacts() }}</div>
+    </div>
+    {{ field_error(field_errors, "condition") }}
+  </fieldset>
+{%- endmacro %}

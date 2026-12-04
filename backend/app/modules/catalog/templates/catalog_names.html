@@ -1,6 +1,7 @@
 {# Названия значений каталога для людей: тип точки, способ оплаты, единица
-   цены, наличие, статус проверки, дни недели. Бэкенд хранит коды (StrEnum),
-   текст — здесь. Нужны кабинету продавца, позже админке и каталогу #}
+   цены, наличие, статус проверки, дни недели, состояние товара, статус
+   продавца. Бэкенд хранит коды (StrEnum), текст — здесь. Нужны кабинету
+   продавца, админке, позже каталогу #}
 
 {% macro trade_point_kind_name(kind) -%}
   {%- if kind == "store" -%}
@@ -20,6 +21,47 @@
     Павильон, контейнер или лоток на рынке
   {%- elif kind == "home_based" -%}
     Торгуете из дома — адрес можно не указывать
+  {%- endif -%}
+{%- endmacro %}
+
+{# Состояние товаров точки: «какие товары продаёте» #}
+{% macro goods_condition_name(condition) -%}
+  {%- if condition == "new" -%}
+    Новые
+  {%- elif condition == "used" -%}
+    Б/у
+  {%- endif -%}
+{%- endmacro %}
+
+{# Состояние одного товара #}
+{% macro product_condition_name(condition) -%}
+  {%- if condition == "new" -%}
+    Новый
+  {%- elif condition == "used" -%}
+    Б/у
+  {%- endif -%}
+{%- endmacro %}
+
+{# Статус продавца: коротко — для шапки и «Проверки» #}
+{% macro legal_status_name(status) -%}
+  {%- if status == "individual_entrepreneur" -%}
+    ИП
+  {%- elif status == "organization" -%}
+    Организация
+  {%- elif status == "self_employed" -%}
+    Самозанятый
+  {%- endif -%}
+{%- endmacro %}
+
+{# Пояснение к статусу в форме. Самозанятым нельзя перепродавать товары
+   (422-ФЗ, ст. 4) #}
+{% macro legal_status_hint(status) -%}
+  {%- if status == "individual_entrepreneur" -%}
+    Индивидуальный предприниматель
+  {%- elif status == "organization" -%}
+    ООО, АО и другие
+  {%- elif status == "self_employed" -%}
+    Только товары своего изготовления
   {%- endif -%}
 {%- endmacro %}
 

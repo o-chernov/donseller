@@ -1,13 +1,14 @@
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ForeignKey, String, func, select
+from sqlalchemy import Column, ForeignKey, String, Table, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 from uuid6 import uuid7
 
 from app.core.database import Base
@@ -22,12 +23,21 @@ from app.modules.catalog.domain.errors import (
     OpeningHoursEmpty,
     OpeningHoursNoteTooLong,
     PaymentMethodInvalid,
-    TradePointDescriptionTooLong,
+    TradePointCategoriesInvalid,
+    TradePointDescriptionInvalid,
     TradePointKindRequired,
     TradePointLimitReached,
     TradePointNameInvalid,
     TradePointNotApproved,
     TradePointNotFound,
+    TradePointSlugTaken,
+)
+from app.modules.catalog.domain.item_condition import ItemCondition, parse_condition
+from app.modules.catalog.domain.legal_status import (
+    INN_MAX_LENGTH,
+    LegalStatus,
+    parse_inn,
+    parse_legal_status,
 )
 from app.modules.catalog.domain.moderation import (
     ModeratedItemKind,
@@ -43,6 +53,8 @@ from app.modules.catalog.domain.opening_hours import (
     WeeklyHours,
     parse_weekly_hours,
 )
+from app.modules.catalog.domain.product_category import ProductCategory, find_categories
+from app.modules.catalog.domain.trade_point_slug import SLUG_MAX_LENGTH, parse_slug
 
 # Торговая точка продавца: магазин, место на рынке или «без точки, из дома».
 # В интерфейсе — «точка», у продавца — «Моя точка». Создаёт и правит её
@@ -53,7 +65,13 @@ NAME_MAX_LENGTH = 80
 ADDRESS_MAX_LENGTH = 200
 LOCATION_DETAILS_MAX_LENGTH = 100
 OPENING_HOURS_NOTE_MAX_LENGTH = 200
+# Описание обязательно: без нижней границы прошло бы и «.»
+DESCRIPTION_MIN_LENGTH = 20
 DESCRIPTION_MAX_LENGTH = 1000
+# Направления — что точка продаёт в основном. Если отметить всё подряд,
+# проверяющему это ничего не скажет
+MIN_CATEGORIES = 1
+MAX_CATEGORIES = 3
 
 
 class TradePointKind(StrEnum):
@@ -74,6 +92,21 @@ class PaymentMethod(StrEnum):
     TRANSFER = "transfer"
 
 
+# Направления точки: связь многие ко многим с категориями товаров.
+# Строки связи удаляет база вместе с точкой — в том числе когда точку
+# удаляет каскад от пользователя
+trade_point_categories = Table(
+    "trade_point_categories",
+    Base.metadata,
+    Column(
+        "trade_point_id",
+        ForeignKey("trade_points.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("category_id", ForeignKey("product_categories.id"), primary_key=True),
+)
+
+
 class TradePoint(Base):
     __tablename__ = "trade_points"
 
@@ -83,6 +116,11 @@ class TradePoint(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(NAME_MAX_LENGTH))
+    # Ссылка на точку: donseller.ru/<slug>, правила — trade_point_slug.py.
+    # UNIQUE — от двух продавцов, одновременно сохраняющих одну ссылку
+    slug: Mapped[str] = mapped_column(String(SLUG_MAX_LENGTH), unique=True)
+    # Какие товары продаёт: новые или б/у. Принимаются только новые
+    goods_condition: Mapped[ItemCondition]
     kind: Mapped[TradePointKind]
     city_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cities.id"))
     # Пусто только у «без точки, из дома» — правило в parse_trade_point_input
@@ -95,7 +133,11 @@ class TradePoint(Base):
     opening_hours_note: Mapped[str | None] = mapped_column(String(OPENING_HOURS_NOTE_MAX_LENGTH))
     # Список значений PaymentMethod; пустой — способы оплаты не указаны
     payment_methods: Mapped[list[str]] = mapped_column(JSONB)
+    # Описание, статус продавца и ИНН пусты только у точек, созданных раньше
+    # этих правил: при сохранении формы они обязательны
     description: Mapped[str | None] = mapped_column(String(DESCRIPTION_MAX_LENGTH))
+    legal_status: Mapped[LegalStatus | None]
+    inn: Mapped[str | None] = mapped_column(String(INN_MAX_LENGTH))
     moderation_status: Mapped[ModerationStatus]
     # Без значения по умолчанию: запись, не прошедшая send_to_moderation,
     # не попадёт в базу
@@ -103,12 +145,26 @@ class TradePoint(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
+    # Направления, в порядке списка категорий. lazy="raise": загружаются явно
+    # (with_categories=True или selectinload) только там, где нужны, —
+    # забытая загрузка падает в тестах, а не делает тихий запрос.
+    # passive_deletes: при удалении точки строки связи удаляет база
+    categories: Mapped[list[ProductCategory]] = relationship(
+        secondary=trade_point_categories,
+        lazy="raise",
+        order_by=ProductCategory.position,
+        passive_deletes=True,
+    )
+
 
 # Форма точки, как её прислал браузер: всё строками. Её же получает
 # форма правки, заполненная из точки (trade_point_input_from)
 @dataclass(frozen=True)
 class TradePointInput:
     name: str = ""
+    slug: str = ""
+    goods_condition: str = ""
+    category_ids: tuple[str, ...] = ()
     kind: str = ""
     city_id: str = ""
     address: str = ""
@@ -119,12 +175,19 @@ class TradePointInput:
     opening_hours_note: str = ""
     payment_methods: tuple[str, ...] = ()
     description: str = ""
+    legal_status: str = ""
+    inn: str = ""
 
 
 # Проверенные поля точки
 @dataclass(frozen=True)
 class TradePointFields:
     name: str
+    slug: str
+    goods_condition: ItemCondition
+    # Направления: id из формы, без повторов. Есть ли они в справочнике,
+    # проверяет сервис (find_trade_point_categories)
+    category_ids: tuple[uuid.UUID, ...]
     kind: TradePointKind
     city_id: uuid.UUID
     address: str | None
@@ -132,7 +195,9 @@ class TradePointFields:
     opening_hours: WeeklyHours
     opening_hours_note: str | None
     payment_methods: tuple[PaymentMethod, ...]
-    description: str | None
+    description: str
+    legal_status: LegalStatus
+    inn: str
 
 
 def _optional_text(value: str, max_length: int, error: AppError, errors: list[AppError]) -> str | None:
@@ -142,15 +207,51 @@ def _optional_text(value: str, max_length: int, error: AppError, errors: list[Ap
     return text
 
 
+# Направления из формы: id без повторов, от MIN до MAX. Кривой id — та же
+# ошибка: продавец выбирает из списка, и действие у него одно
+def _parse_category_ids(raw_category_ids: Sequence[str], errors: list[AppError]) -> tuple[uuid.UUID, ...]:
+    category_ids: list[uuid.UUID] = []
+    for raw_category_id in raw_category_ids:
+        category_id = parse_uuid(raw_category_id)
+        if category_id is None:
+            errors.append(_categories_invalid())
+            return ()
+        if category_id not in category_ids:
+            category_ids.append(category_id)
+    if not MIN_CATEGORIES <= len(category_ids) <= MAX_CATEGORIES:
+        errors.append(_categories_invalid())
+    return tuple(category_ids)
+
+
+def _categories_invalid() -> TradePointCategoriesInvalid:
+    return TradePointCategoriesInvalid(min_count=MIN_CATEGORIES, max_count=MAX_CATEGORIES)
+
+
 # Проверка формы точки: все ошибки сразу, чтобы человек исправил их за один раз.
-# Город здесь проверяется только как формат id — есть ли он в справочнике,
-# проверяет сервис (ensure_city_exists)
+# Город и направления здесь проверяются только как формат id — есть ли они
+# в справочнике, проверяет сервис (ensure_city_exists,
+# find_trade_point_categories). Свободна ли ссылка — тоже сервис
+# (ensure_slug_free)
 def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
     errors: list[AppError] = []
 
     name = clean_single_line(raw.name)
     if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
         errors.append(TradePointNameInvalid(min_length=NAME_MIN_LENGTH, max_length=NAME_MAX_LENGTH))
+
+    slug = ""
+    try:
+        slug = parse_slug(raw.slug)
+    except AppError as error:
+        errors.append(error)
+
+    goods_condition: ItemCondition | None = None
+    try:
+        goods_condition = parse_condition(raw.goods_condition)
+    except AppError as error:
+        errors.append(error)
+
+    category_ids = _parse_category_ids(raw.category_ids, errors)
 
     kind: TradePointKind | None = None
     try:
@@ -206,17 +307,40 @@ def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
             errors.append(PaymentMethodInvalid())
             break
 
-    description = _optional_text(
-        clean_multiline(raw.description),
-        DESCRIPTION_MAX_LENGTH,
-        TradePointDescriptionTooLong(max_length=DESCRIPTION_MAX_LENGTH),
-        errors,
-    )
+    description = clean_multiline(raw.description)
+    if not DESCRIPTION_MIN_LENGTH <= len(description) <= DESCRIPTION_MAX_LENGTH:
+        errors.append(
+            TradePointDescriptionInvalid(
+                min_length=DESCRIPTION_MIN_LENGTH, max_length=DESCRIPTION_MAX_LENGTH
+            )
+        )
 
-    if errors or kind is None or city_id is None or opening_hours is None:
+    legal_status: LegalStatus | None = None
+    try:
+        legal_status = parse_legal_status(raw.legal_status)
+    except AppError as error:
+        errors.append(error)
+
+    inn = ""
+    try:
+        inn = parse_inn(raw.inn, legal_status)
+    except AppError as error:
+        errors.append(error)
+
+    if (
+        errors
+        or goods_condition is None
+        or kind is None
+        or city_id is None
+        or opening_hours is None
+        or legal_status is None
+    ):
         raise ValidationFailed(errors)
     return TradePointFields(
         name=name,
+        slug=slug,
+        goods_condition=goods_condition,
+        category_ids=category_ids,
         kind=kind,
         city_id=city_id,
         address=address,
@@ -226,13 +350,19 @@ def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
         # Порядок — как в списке способов, повторы убраны
         payment_methods=tuple(method for method in PaymentMethod if method in payment_methods),
         description=description,
+        legal_status=legal_status,
+        inn=inn,
     )
 
 
-# Форма правки, заполненная из точки
+# Форма правки, заполненная из точки. Направления должны быть загружены
+# (with_categories=True)
 def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
     return TradePointInput(
         name=trade_point.name,
+        slug=trade_point.slug,
+        goods_condition=trade_point.goods_condition,
+        category_ids=tuple(str(category.id) for category in trade_point.categories),
         kind=trade_point.kind,
         city_id=str(trade_point.city_id),
         address=trade_point.address or "",
@@ -241,19 +371,30 @@ def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
         opening_hours_note=trade_point.opening_hours_note or "",
         payment_methods=tuple(trade_point.payment_methods),
         description=trade_point.description or "",
+        legal_status=trade_point.legal_status or "",
+        inn=trade_point.inn or "",
     )
 
 
-# Текст, который проверяет модерация. Его правка отправляет точку на проверку
-# снова, а копия уходит в журнал решений. Тип, город, часы и способы оплаты —
-# значения из списков, их правка проверки не требует
+# То, что проверяет модерация. Правка отправляет точку на проверку снова,
+# а копия уходит в журнал решений. Сюда входят:
+# - текст: название, адрес, место, примечание, описание, ссылка;
+# - направления: без этого «Мебель» после одобрения сменили бы
+#   на «Продукты», и проверка профиля была бы обойдена;
+# - статус продавца и ИНН: проверяющий сверяет их с ФНС.
+# Тип, город, часы и способы оплаты — значения из списков, их правка
+# проверки не требует. Направления должны быть загружены
 def trade_point_moderated_content(trade_point: TradePoint) -> dict[str, str | None]:
     return {
         "name": trade_point.name,
+        "slug": trade_point.slug,
         "address": trade_point.address,
         "location_details": trade_point.location_details,
         "opening_hours_note": trade_point.opening_hours_note,
         "description": trade_point.description,
+        "categories": ", ".join(category.name for category in trade_point.categories) or None,
+        "legal_status": trade_point.legal_status,
+        "inn": trade_point.inn,
     }
 
 
@@ -268,8 +409,13 @@ def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject
     )
 
 
-def _assign_fields(trade_point: TradePoint, fields: TradePointFields) -> None:
+def _assign_fields(
+    trade_point: TradePoint, fields: TradePointFields, categories: list[ProductCategory]
+) -> None:
     trade_point.name = fields.name
+    trade_point.slug = fields.slug
+    trade_point.goods_condition = fields.goods_condition
+    trade_point.categories = categories
     trade_point.kind = fields.kind
     trade_point.city_id = fields.city_id
     trade_point.address = fields.address
@@ -278,46 +424,84 @@ def _assign_fields(trade_point: TradePoint, fields: TradePointFields) -> None:
     trade_point.opening_hours_note = fields.opening_hours_note
     trade_point.payment_methods = [method.value for method in fields.payment_methods]
     trade_point.description = fields.description
+    trade_point.legal_status = fields.legal_status
+    trade_point.inn = fields.inn
 
 
-# Новая точка — сразу «на проверке». Коммитит вызвавший сервис
+# Новая точка — сразу «на проверке». categories — направления из справочника
+# (find_trade_point_categories). Коммитит вызвавший сервис
 def add_trade_point(
-    session: AsyncSession, seller_id: uuid.UUID, fields: TradePointFields, now: datetime
+    session: AsyncSession,
+    seller_id: uuid.UUID,
+    fields: TradePointFields,
+    categories: list[ProductCategory],
+    now: datetime,
 ) -> TradePoint:
     trade_point = TradePoint(id=uuid7(), seller_id=seller_id)
-    _assign_fields(trade_point, fields)
+    _assign_fields(trade_point, fields, categories)
     send_to_moderation(trade_point, now)
     session.add(trade_point)
     return trade_point
 
 
-# Правка точки. Возвращает, ушла ли точка на проверку снова
+# Правка точки. Направления точки должны быть загружены (with_categories=True):
+# по ним видно, изменилось ли проверяемое. Возвращает, ушла ли точка
+# на проверку снова
 def apply_trade_point_fields(
-    trade_point: TradePoint, fields: TradePointFields, now: datetime
+    trade_point: TradePoint,
+    fields: TradePointFields,
+    categories: list[ProductCategory],
+    now: datetime,
 ) -> bool:
-    text_before = trade_point_moderated_content(trade_point)
-    _assign_fields(trade_point, fields)
+    content_before = trade_point_moderated_content(trade_point)
+    _assign_fields(trade_point, fields, categories)
     if needs_moderation_after_edit(
-        trade_point, trade_point_moderated_content(trade_point) != text_before
+        trade_point, trade_point_moderated_content(trade_point) != content_before
     ):
         send_to_moderation(trade_point, now)
         return True
     return False
 
 
-# Удаление вместе с товарами: их удаляет база (ON DELETE CASCADE)
+# Направления из справочника по id из формы, в порядке списка. Какого-то id
+# нет в справочнике — ошибка поля «Направления»
+async def find_trade_point_categories(
+    session: AsyncSession, category_ids: Sequence[uuid.UUID]
+) -> list[ProductCategory]:
+    categories = await find_categories(session, category_ids)
+    if len(categories) != len(set(category_ids)):
+        raise ValidationFailed([_categories_invalid()])
+    return categories
+
+
+# Ссылка не занята другой точкой. except_trade_point_id — сама точка при
+# правке. Одновременную запись двух точек с одной ссылкой ловит UNIQUE
+# в базе: сервис после отката зовёт эту функцию ещё раз
+async def ensure_slug_free(
+    session: AsyncSession, slug: str, except_trade_point_id: uuid.UUID | None
+) -> None:
+    statement = select(TradePoint.id).where(TradePoint.slug == slug)
+    if except_trade_point_id is not None:
+        statement = statement.where(TradePoint.id != except_trade_point_id)
+    if await session.scalar(statement.limit(1)) is not None:
+        raise ValidationFailed([TradePointSlugTaken()])
+
+
+# Удаление вместе с товарами и направлениями: их удаляет база (ON DELETE CASCADE)
 async def delete_trade_point(session: AsyncSession, trade_point: TradePoint) -> None:
     await session.delete(trade_point)
 
 
 # Точка продавца. Одно правило владения для всех мест: чужая, несуществующая
-# и кривой id из адреса (None) дают одну и ту же ошибку
+# и кривой id из адреса (None) дают одну и ту же ошибку. with_categories —
+# загрузить направления (шапка, правка)
 async def find_seller_trade_point(
     session: AsyncSession,
     seller_id: uuid.UUID,
     trade_point_id: uuid.UUID | None,
     *,
     for_update: bool = False,
+    with_categories: bool = False,
 ) -> TradePoint:
     if trade_point_id is None:
         raise TradePointNotFound()
@@ -326,6 +510,8 @@ async def find_seller_trade_point(
     )
     if for_update:
         statement = statement.with_for_update()
+    if with_categories:
+        statement = statement.options(selectinload(TradePoint.categories))
     trade_point = await session.scalar(statement)
     if trade_point is None:
         raise TradePointNotFound()
@@ -335,13 +521,19 @@ async def find_seller_trade_point(
 # Точка по id без проверки владельца — для проверки админом (позже ИИ).
 # Нет точки или кривой id из адреса (None) — «точка не найдена»
 async def find_trade_point(
-    session: AsyncSession, trade_point_id: uuid.UUID | None, *, for_update: bool = False
+    session: AsyncSession,
+    trade_point_id: uuid.UUID | None,
+    *,
+    for_update: bool = False,
+    with_categories: bool = False,
 ) -> TradePoint:
     if trade_point_id is None:
         raise TradePointNotFound()
     statement = select(TradePoint).where(TradePoint.id == trade_point_id)
     if for_update:
         statement = statement.with_for_update()
+    if with_categories:
+        statement = statement.options(selectinload(TradePoint.categories))
     trade_point = await session.scalar(statement)
     if trade_point is None:
         raise TradePointNotFound()

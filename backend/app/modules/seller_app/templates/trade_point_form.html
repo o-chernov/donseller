@@ -1,23 +1,62 @@
 {% from "site/templates/messages.html" import form_error_notices, field_error, invalid_attributes %}
-{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_kind_hint, payment_method_name %}
+{% from "site/templates/support_contacts.html" import support_contacts %}
+{% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_kind_hint, payment_method_name, goods_condition_name, legal_status_name, legal_status_hint %}
 {% from "seller_app/templates/opening_hours.html" import opening_hours_fields %}
+{% from "seller_app/templates/condition_choice.html" import condition_choice %}
 
 {# Форма точки — одна для создания и правки. При ошибке введённое
-   возвращается в форму, ошибки — под полями. Без JavaScript всё работает;
-   trade-point-kind.js делает адрес обязательным для магазина и рынка,
-   opening-hours.js помогает с часами работы.
-   choices — варианты выбора из seller_app/form_input.py #}
-{% macro trade_point_form(action, values, cities, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href) -%}
+   возвращается в форму, ошибки — под полями. Без JavaScript всё работает:
+   - trade-point-slug.js подставляет ссылку из названия (только при
+     создании, suggest_slug);
+   - blocked-choice.js выключает кнопку при «Б/у», объяснение показывает CSS;
+   - choice-limit.js не даёт отметить больше направлений, чем можно;
+   - trade-point-kind.js делает адрес обязательным для магазина и рынка;
+   - opening-hours.js выключает время у выходных дней.
+   Правила проверяет сервер. choices — варианты из seller_app/form_input.py,
+   categories — категории для направлений #}
+{% macro trade_point_form(action, values, cities, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href, suggest_slug=false) -%}
   <form class="form form--flush" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     {{ form_error_notices(form_errors) }}
 
     <div class="form-field">
       <label class="form-field__label" for="name">Название</label>
-      <input class="form-field__input" id="name" name="name" type="text" minlength="2" maxlength="80" required value="{{ values.name }}" aria-describedby="name-hint{% if field_errors.name %} name-error{% endif %}"{% if field_errors.name %} aria-invalid="true"{% endif %} />
+      <input class="form-field__input" id="name" name="name" type="text" minlength="2" maxlength="80" required value="{{ values.name }}" aria-describedby="name-hint{% if field_errors.name %} name-error{% endif %}"{% if field_errors.name %} aria-invalid="true"{% endif %}{% if suggest_slug %} data-slug-source="slug"{% endif %} />
       <p class="form-field__hint" id="name-hint">Как вас узнают покупатели: «Сантехника у Сергея», «Обувь на Мытном»</p>
       {{ field_error(field_errors, "name") }}
     </div>
+
+    {# Ссылка: приставка donseller.ru/ видна у поля. Длину и формат проверяет
+       сервер: он же сводит вставленную целиком ссылку к последней части,
+       поэтому в поле можно вставить и donseller.ru/… #}
+    <div class="form-field">
+      <label class="form-field__label" for="slug">Ссылка на точку</label>
+      <div class="prefixed-input">
+        <span class="prefixed-input__prefix" id="slug-prefix">donseller.ru/</span>
+        <input class="form-field__input prefixed-input__field" id="slug" name="slug" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" required value="{{ values.slug }}" aria-describedby="slug-prefix slug-hint{% if field_errors.slug %} slug-error{% endif %}"{% if field_errors.slug %} aria-invalid="true"{% endif %} />
+      </div>
+      <p class="form-field__hint" id="slug-hint">Латинские буквы, цифры и дефис, от 3 до 40 символов. По этой ссылке точку найдут покупатели и поисковики</p>
+      {{ field_error(field_errors, "slug") }}
+    </div>
+
+    {% call condition_choice("Какие товары продаёте", values.goods_condition, choices, field_errors, goods_condition_name) %}
+      <p>Сейчас на Donseller можно открыть только точку, где продаются новые товары. Если вы ошиблись с выбором, нажмите «Новые».</p>
+      <p>Если вы продаёте б/у товары и считаете, что Donseller — хорошее место для их продажи, напишите администрации сайта: расскажите о своих товарах и о том, почему они будут востребованы на Donseller.</p>
+    {% endcall %}
+
+    <fieldset class="chip-choice" data-max-checked="{{ choices.max_categories }}" aria-describedby="category_ids-hint{% if field_errors.category_ids %} category_ids-error{% endif %}">
+      <legend class="form-field__label">Направления точки</legend>
+      <p class="form-field__hint" id="category_ids-hint">Что продаёте в основном: от {{ choices.min_categories }} до {{ choices.max_categories }} направлений. По ним проверяющий поймёт профиль точки</p>
+      <div class="chip-choice__options">
+        {% for category in categories %}
+          <label class="chip-choice__option">
+            <input class="chip-choice__input" type="checkbox" name="category_ids" value="{{ category.id }}"{% if category.id | string in values.category_ids %} checked{% endif %} />
+            <span>{{ category.name }}</span>
+          </label>
+        {% endfor %}
+      </div>
+      {{ field_error(field_errors, "category_ids") }}
+    </fieldset>
 
     <fieldset class="option-choice"{% if field_errors.kind %} aria-describedby="kind-error"{% endif %}>
       <legend class="form-field__label">Тип точки</legend>
@@ -82,10 +121,31 @@
     </fieldset>
 
     <div class="form-field">
-      <label class="form-field__label" for="description">Описание <span class="form-field__optional">(необязательно)</span></label>
-      <textarea class="form-field__input form-field__textarea" id="description" name="description" maxlength="1000" rows="4" aria-describedby="description-hint{% if field_errors.description %} description-error{% endif %}"{% if field_errors.description %} aria-invalid="true"{% endif %}>{{ values.description }}</textarea>
-      <p class="form-field__hint" id="description-hint">Что продаёте, чем отличаетесь — до 1000 символов</p>
+      <label class="form-field__label" for="description">Описание</label>
+      <textarea class="form-field__input form-field__textarea" id="description" name="description" minlength="20" maxlength="1000" rows="4" required aria-describedby="description-hint{% if field_errors.description %} description-error{% endif %}"{% if field_errors.description %} aria-invalid="true"{% endif %}>{{ values.description }}</textarea>
+      <p class="form-field__hint" id="description-hint">Что продаёте, чем отличаетесь — от 20 до 1000 символов</p>
       {{ field_error(field_errors, "description") }}
+    </div>
+
+    <fieldset class="option-choice"{% if field_errors.legal_status %} aria-describedby="legal_status-error"{% endif %}>
+      <legend class="form-field__label">Продавец</legend>
+      <div class="option-choice__options">
+        {% for status in choices.legal_statuses %}
+          <label class="option-card">
+            <input class="option-card__input" type="radio" name="legal_status" value="{{ status }}" required{% if values.legal_status == status %} checked{% endif %} />
+            <span class="option-card__title">{{ legal_status_name(status) }}</span>
+            <span class="option-card__description">{{ legal_status_hint(status) }}</span>
+          </label>
+        {% endfor %}
+      </div>
+      {{ field_error(field_errors, "legal_status") }}
+    </fieldset>
+
+    <div class="form-field">
+      <label class="form-field__label" for="inn">ИНН</label>
+      <input class="form-field__input form-field__input--short" id="inn" name="inn" type="text" inputmode="numeric" autocomplete="off" maxlength="20" required value="{{ values.inn }}" aria-describedby="inn-hint{% if field_errors.inn %} inn-error{% endif %}"{% if field_errors.inn %} aria-invalid="true"{% endif %} />
+      <p class="form-field__hint" id="inn-hint">12 цифр у ИП и самозанятого, 10 — у организации. ИНН увидят покупатели на странице точки</p>
+      {{ field_error(field_errors, "inn") }}
     </div>
 
     <p class="form__note">{{ note }}</p>

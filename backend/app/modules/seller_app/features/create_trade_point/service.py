@@ -2,15 +2,19 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.domain.user import User
 from app.modules.catalog.domain.city import CityOption, ensure_city_exists, list_city_options
 from app.modules.catalog.domain.opening_hours import WEEKDAYS, DayInput, Weekday
+from app.modules.catalog.domain.product_category import CategoryOption, list_category_options
 from app.modules.catalog.domain.trade_point import (
     TradePointInput,
     add_trade_point,
     count_seller_trade_points,
+    ensure_slug_free,
+    find_trade_point_categories,
     parse_trade_point_input,
 )
 from app.modules.seller_app.domain.trade_point_opening import (
@@ -77,6 +81,11 @@ async def list_form_cities(session: AsyncSession) -> tuple[CityOption, ...]:
     return await list_city_options(session)
 
 
+# Категории для выбора направлений точки
+async def list_form_categories(session: AsyncSession) -> tuple[CategoryOption, ...]:
+    return await list_category_options(session)
+
+
 # Сначала условия (email, тариф), потом поля: если открыть точку нельзя,
 # продавцу не нужно исправлять форму. Возвращает id новой точки
 async def create_trade_point(
@@ -89,6 +98,18 @@ async def create_trade_point(
 
     fields = parse_trade_point_input(raw)
     await ensure_city_exists(session, fields.city_id)
-    trade_point = add_trade_point(session, seller_id, fields, now)
+    categories = await find_trade_point_categories(session, fields.category_ids)
+    await ensure_slug_free(session, fields.slug, except_trade_point_id=None)
+    try:
+        # Запись — в точке сохранения (SAVEPOINT). Если ссылку заняла другая
+        # точка между проверкой и записью, UNIQUE в базе откатит только
+        # запись, а транзакция и загруженные объекты (продавец для страницы)
+        # останутся целы. Тогда та же проверка покажет ошибку под полем
+        # «Ссылка»; если ссылка свободна, причина другая — ошибка идёт дальше
+        async with session.begin_nested():
+            trade_point = add_trade_point(session, seller_id, fields, categories, now)
+    except IntegrityError:
+        await ensure_slug_free(session, fields.slug, except_trade_point_id=None)
+        raise
     await session.commit()
     return trade_point.id

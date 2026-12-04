@@ -5,10 +5,12 @@ from decimal import Decimal
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.modules.auth.domain.user import User
 from app.modules.catalog.domain.city import list_city_options
 from app.modules.catalog.domain.errors import ModerationItemChanged
+from app.modules.catalog.domain.legal_status import LegalStatus
 from app.modules.catalog.domain.moderation import (
     ModeratedItemKind,
     ModerationVerdict,
@@ -53,8 +55,8 @@ from app.modules.catalog.domain.trade_point import (
 QUEUE_PORTION_SIZE = 50
 
 
-# Прошлая проверка записи: решение, причина и какие поля текста изменились
-# с тех пор (по копии в журнале). Помогает перепроверить исправленное
+# Прошлая проверка записи: решение, причина и какие поля изменились с тех пор
+# (по копии в журнале). Помогает перепроверить исправленное
 @dataclass(frozen=True)
 class PreviousCheck:
     verdict: ModerationVerdict
@@ -64,17 +66,23 @@ class PreviousCheck:
     changed_fields: tuple[str, ...]
 
 
-# Точка в очереди: проверяемый текст и то, что помогает его оценить
+# Точка в очереди: проверяемое и то, что помогает его оценить
 @dataclass(frozen=True)
 class TradePointToCheck:
     id: uuid.UUID
     name: str
+    slug: str
+    # Направления — названия категорий в порядке списка
+    category_names: tuple[str, ...]
     kind: TradePointKind
     city_name: str
     address: str | None
     location_details: str | None
     opening_hours_note: str | None
     description: str | None
+    # Пусты только у точек, созданных до этих полей
+    legal_status: LegalStatus | None
+    inn: str | None
     seller_email: str
     # Время отправки на проверку — оно же версия, о которой решение
     requested_at: datetime
@@ -82,6 +90,7 @@ class TradePointToCheck:
 
 
 # Товар в очереди: проверяемый текст, категория, цена и его точка
+# с направлениями — по ним видно, подходит ли товар профилю
 @dataclass(frozen=True)
 class ProductToCheck:
     id: uuid.UUID
@@ -92,8 +101,11 @@ class ProductToCheck:
     category_name: str
     price: Decimal
     price_unit: PriceUnit
+    # Продавец отметил код маркировки «Честный знак»
+    has_marking_code: bool
     trade_point_name: str
     trade_point_kind: TradePointKind
+    trade_point_category_names: tuple[str, ...]
     city_name: str
     seller_email: str
     requested_at: datetime
@@ -127,13 +139,17 @@ def _previous_check(
 ) -> PreviousCheck | None:
     if decision is None:
         return None
+    # Сравниваются только поля, которые есть в копии: в старых решениях нет
+    # полей, добавленных позже (ссылка, направления, ИНН), и это не правка
     return PreviousCheck(
         verdict=decision.verdict,
         reason=decision.reason,
         comment=decision.comment,
         decided_at=decision.created_at,
         changed_fields=tuple(
-            field for field, value in content.items() if decision.checked_content.get(field) != value
+            field
+            for field, value in content.items()
+            if field in decision.checked_content and decision.checked_content[field] != value
         ),
     )
 
@@ -155,7 +171,10 @@ async def _count_queues(session: AsyncSession) -> QueueCounts:
 async def load_trade_point_queue(session: AsyncSession, shown: int) -> TradePointQueue:
     rows = (
         await session.execute(
-            trade_points_awaiting_moderation().add_columns(User.email).limit(shown + 1)
+            trade_points_awaiting_moderation()
+            .add_columns(User.email)
+            .options(selectinload(TradePoint.categories))
+            .limit(shown + 1)
         )
     ).all()
     has_more = len(rows) > shown
@@ -169,12 +188,16 @@ async def load_trade_point_queue(session: AsyncSession, shown: int) -> TradePoin
             TradePointToCheck(
                 id=trade_point.id,
                 name=trade_point.name,
+                slug=trade_point.slug,
+                category_names=tuple(category.name for category in trade_point.categories),
                 kind=trade_point.kind,
                 city_name=city_names.get(trade_point.city_id, ""),
                 address=trade_point.address,
                 location_details=trade_point.location_details,
                 opening_hours_note=trade_point.opening_hours_note,
                 description=trade_point.description,
+                legal_status=trade_point.legal_status,
+                inn=trade_point.inn,
                 seller_email=seller_email,
                 requested_at=trade_point.moderation_requested_at,
                 previous_check=_previous_check(
@@ -188,12 +211,14 @@ async def load_trade_point_queue(session: AsyncSession, shown: int) -> TradePoin
     )
 
 
-# Товары на проверке, старые первыми, вместе с их точкой и продавцом
+# Товары на проверке, старые первыми, вместе с их точкой (и её направлениями)
+# и продавцом
 async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
     rows = (
         await session.execute(
             products_awaiting_moderation()
-            .add_columns(TradePoint.name, TradePoint.kind, TradePoint.city_id, User.email)
+            .add_columns(TradePoint, User.email)
+            .options(selectinload(TradePoint.categories))
             .limit(shown + 1)
         )
     ).all()
@@ -215,16 +240,20 @@ async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
                 category_name=category_names.get(product.category_id, ""),
                 price=product.price,
                 price_unit=product.price_unit,
-                trade_point_name=trade_point_name,
-                trade_point_kind=trade_point_kind,
-                city_name=city_names.get(city_id, ""),
+                has_marking_code=product.has_marking_code,
+                trade_point_name=trade_point.name,
+                trade_point_kind=trade_point.kind,
+                trade_point_category_names=tuple(
+                    category.name for category in trade_point.categories
+                ),
+                city_name=city_names.get(trade_point.city_id, ""),
                 seller_email=seller_email,
                 requested_at=product.moderation_requested_at,
                 previous_check=_previous_check(
                     decisions.get(product.id), product_moderated_content(product)
                 ),
             )
-            for product, trade_point_name, trade_point_kind, city_id, seller_email in rows
+            for product, trade_point, seller_email in rows
         ),
         has_more=has_more,
         counts=await _count_queues(session),
@@ -261,7 +290,9 @@ async def approve_trade_point(
     raw_requested_at: str,
 ) -> None:
     requested_at = _parse_requested_at(raw_requested_at)
-    trade_point = await find_trade_point(session, trade_point_id, for_update=True)
+    trade_point = await find_trade_point(
+        session, trade_point_id, for_update=True, with_categories=True
+    )
     record_approval(
         session, trade_point_moderation_subject(trade_point), requested_at, _admin(admin_id)
     )
@@ -278,7 +309,9 @@ async def reject_trade_point(
 ) -> None:
     rejection = parse_rejection(ModeratedItemKind.TRADE_POINT, raw_reason, raw_comment)
     requested_at = _parse_requested_at(raw_requested_at)
-    trade_point = await find_trade_point(session, trade_point_id, for_update=True)
+    trade_point = await find_trade_point(
+        session, trade_point_id, for_update=True, with_categories=True
+    )
     record_rejection(
         session,
         trade_point_moderation_subject(trade_point),

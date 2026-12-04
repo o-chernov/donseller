@@ -39,7 +39,7 @@
 
 {# Поля формы: по строке на день — «выходной», «с», «до». Без JavaScript
    поля работают как обычно; скрипт opening-hours.js выключает время
-   у выходных и показывает кнопку «Как в понедельник» #}
+   у выходных #}
 {% macro opening_hours_fields(days, weekdays, field_errors) -%}
   <fieldset class="hours-fieldset"{% if field_errors.opening_hours %} aria-describedby="opening_hours-error"{% endif %}>
     <legend class="form-field__label">Время работы</legend>
@@ -58,7 +58,6 @@
         </div>
       {% endfor %}
     </div>
-    <button class="button-link hours-fieldset__copy" type="button" data-copy-monday hidden>Как в понедельник — на вторник–пятницу</button>
     <p class="form-field__hint">Работаете до полуночи — укажите «до 00:00». Круглосуточно — с 00:00 до 00:00.</p>
     {{ field_error(field_errors, "opening_hours") }}
   </fieldset>

@@ -55,6 +55,7 @@ class RejectionCommentTooLong(AppError):
 
 
 # Поля точки. Параметры min_length и max_length — допустимая длина
+# (у описаний — тоже: оно обязательно и не короче min_length)
 
 
 class TradePointNameInvalid(AppError):
@@ -119,10 +120,63 @@ class PaymentMethodInvalid(AppError):
     field = "payment_methods"
 
 
-class TradePointDescriptionTooLong(AppError):
-    code = "CATALOG_TRADE_POINT_DESCRIPTION_TOO_LONG"
+class TradePointDescriptionInvalid(AppError):
+    code = "CATALOG_TRADE_POINT_DESCRIPTION_INVALID"
     status_code = 400
     field = "description"
+
+
+# Ссылка на точку: не тот формат. Параметры min_length и max_length — длина
+class TradePointSlugInvalid(AppError):
+    code = "CATALOG_TRADE_POINT_SLUG_INVALID"
+    status_code = 400
+    field = "slug"
+
+
+# Ссылка занята другой точкой или зарезервирована сайтом. Код один:
+# действие у продавца одно — выбрать другую
+class TradePointSlugTaken(AppError):
+    code = "CATALOG_TRADE_POINT_SLUG_TAKEN"
+    status_code = 400
+    field = "slug"
+
+
+# Направления точки: не выбраны, слишком много или не из справочника.
+# Параметры min_count и max_count — сколько можно отметить
+class TradePointCategoriesInvalid(AppError):
+    code = "CATALOG_TRADE_POINT_CATEGORIES_INVALID"
+    status_code = 400
+    field = "category_ids"
+
+
+class LegalStatusRequired(AppError):
+    code = "CATALOG_LEGAL_STATUS_REQUIRED"
+    status_code = 400
+    field = "legal_status"
+
+
+# ИНН не той длины или с неверными контрольными цифрами. Параметр length —
+# сколько цифр нужно при выбранном статусе (None — статус не выбран)
+class InnInvalid(AppError):
+    code = "CATALOG_INN_INVALID"
+    status_code = 400
+    field = "inn"
+
+
+# Состояние товаров: новые или б/у. Поле формы одно у точки и товара
+
+
+class ConditionRequired(AppError):
+    code = "CATALOG_CONDITION_REQUIRED"
+    status_code = 400
+    field = "condition"
+
+
+# Состояние, которое Donseller сейчас не принимает (б/у)
+class ConditionNotAccepted(AppError):
+    code = "CATALOG_CONDITION_NOT_ACCEPTED"
+    status_code = 400
+    field = "condition"
 
 
 # Поля товара
@@ -176,7 +230,7 @@ class OriginTooLong(AppError):
     field = "origin"
 
 
-class ProductDescriptionTooLong(AppError):
-    code = "CATALOG_PRODUCT_DESCRIPTION_TOO_LONG"
+class ProductDescriptionInvalid(AppError):
+    code = "CATALOG_PRODUCT_DESCRIPTION_INVALID"
     status_code = 400
     field = "description"

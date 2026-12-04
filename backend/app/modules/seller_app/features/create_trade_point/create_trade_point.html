@@ -10,6 +10,9 @@
    и при сохранении #}
 
 {% block scripts %}
+  <script src="{{ url_for('static', path='js/trade-point-slug.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/choice-limit.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
 {% endblock %}
@@ -31,10 +34,11 @@
   {% else %}
     <div class="panel">
       {{ trade_point_form(
-        "/account/points/new", values, cities, choices, csrf_token, form_errors, field_errors,
+        "/account/points/new", values, cities, categories, choices, csrf_token, form_errors, field_errors,
         "Отправить на проверку",
         "Точку проверит модератор. После одобрения можно добавлять товары.",
         "/account/points",
+        suggest_slug=true,
       ) }}
     </div>
   {% endif %}

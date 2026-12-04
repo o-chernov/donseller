@@ -99,8 +99,26 @@
     Примечание к времени работы — не длиннее {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_PAYMENT_METHOD_INVALID" -%}
     Выберите способы оплаты из списка
-  {%- elif error.code == "CATALOG_TRADE_POINT_DESCRIPTION_TOO_LONG" -%}
-    Описание длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_TRADE_POINT_DESCRIPTION_INVALID" -%}
+    Опишите точку: от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_TRADE_POINT_SLUG_INVALID" -%}
+    Ссылка — от {{ error.params.min_length }} до {{ error.params.max_length }} символов: латинские буквы, цифры и дефис. Дефис не в начале, не в конце и не два подряд
+  {%- elif error.code == "CATALOG_TRADE_POINT_SLUG_TAKEN" -%}
+    Эта ссылка уже занята — выберите другую
+  {%- elif error.code == "CATALOG_TRADE_POINT_CATEGORIES_INVALID" -%}
+    Отметьте от {{ error.params.min_count }} до {{ error.params.max_count }} направлений из списка
+  {%- elif error.code == "CATALOG_LEGAL_STATUS_REQUIRED" -%}
+    Выберите статус продавца
+  {%- elif error.code == "CATALOG_INN_INVALID" -%}
+    {%- if error.params.length -%}
+      Проверьте ИНН: нужно {{ error.params.length }} {{ plural(error.params.length, "цифра", "цифры", "цифр") }} без ошибок
+    {%- else -%}
+      Проверьте ИНН: 12 цифр у ИП и самозанятого, 10 — у организации
+    {%- endif -%}
+  {%- elif error.code == "CATALOG_CONDITION_REQUIRED" -%}
+    Выберите, новые товары или б/у
+  {%- elif error.code == "CATALOG_CONDITION_NOT_ACCEPTED" -%}
+    Сейчас на Donseller можно продавать только новые товары
   {%- elif error.code == "CATALOG_PRODUCT_NAME_INVALID" -%}
     Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_CATEGORY_REQUIRED" -%}
@@ -116,9 +134,9 @@
   {%- elif error.code == "CATALOG_BRAND_TOO_LONG" -%}
     Бренд — не длиннее {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_ORIGIN_TOO_LONG" -%}
-    Страна или регион — не длиннее {{ error.params.max_length }} символов
-  {%- elif error.code == "CATALOG_PRODUCT_DESCRIPTION_TOO_LONG" -%}
-    Описание длиннее {{ error.params.max_length }} символов
+    Страна-изготовитель — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_PRODUCT_DESCRIPTION_INVALID" -%}
+    Опишите товар: от {{ error.params.min_length }} до {{ error.params.max_length }} символов
   {%- elif error.code == "SELLER_EMAIL_NOT_CONFIRMED" -%}
     Сначала подтвердите email — ссылку мы отправили в письме
   {%- elif error.code == "CSRF_TOKEN_INVALID" -%}
