@@ -1,16 +1,23 @@
 {% from "site/templates/messages.html" import form_error_notices, field_error, invalid_attributes %}
 {% from "catalog/templates/catalog_names.html" import price_unit_name, availability_name, product_condition_name %}
 {% from "seller_app/templates/condition_choice.html" import condition_choice %}
+{% from "seller_app/templates/photo_field.html" import photo_field, upload_waiting_note %}
 
 {# Форма товара — одна для добавления и правки. При ошибке введённое
    возвращается в форму, ошибки — под полями. Новый товар — «новый»,
    «шт.» и «в наличии». При «Б/у» blocked-choice.js выключает кнопку,
    объяснение показывает CSS, решает сервер. choices — варианты
-   из seller_app/form_input.py #}
-{% macro product_form(action, values, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href) -%}
+   из seller_app/form_input.py, photos — поле с фото оттуда же #}
+{% macro product_form(action, values, photos, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href) -%}
   <form class="form form--flush" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     {{ form_error_notices(form_errors) }}
+
+    {{ photo_field(
+      photos, field_errors,
+      "Товар целиком, при хорошем свете, потом — детали. Без людей, документов, телефонов и чужих водяных знаков",
+      "к товару",
+    ) }}
 
     <div class="form-field">
       <label class="form-field__label" for="name">Название</label>
@@ -94,6 +101,7 @@
     </div>
 
     <p class="form__note">{{ note }}</p>
+    {{ upload_waiting_note() }}
     <button class="button button--primary button--full-width" type="submit">{{ submit_label }}</button>
     <a class="form__cancel" href="{{ cancel_href }}">Отмена</a>
   </form>

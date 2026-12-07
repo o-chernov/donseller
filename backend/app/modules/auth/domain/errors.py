@@ -93,3 +93,24 @@ class PasswordChangeCodeInvalid(AppError):
 class PasswordChangeExpired(AppError):
     code = "AUTH_PASSWORD_CHANGE_EXPIRED"
     status_code = 400
+
+
+# Доступ. Страница вместо текста ведёт туда, где можно продолжить
+# (ACCESS_REDIRECTS в main.py), API отвечает кодом
+
+
+class LoginRequired(AppError):
+    code = "AUTH_LOGIN_REQUIRED"
+    status_code = 401
+
+
+# Аккаунт заблокирован: открыты только выход и страница с причиной
+class ActiveAccountRequired(AppError):
+    code = "AUTH_ACCOUNT_BLOCKED"
+    status_code = 403
+
+
+# Раздел не для этой роли
+class RoleNotAllowed(AppError):
+    code = "AUTH_ROLE_NOT_ALLOWED"
+    status_code = 403

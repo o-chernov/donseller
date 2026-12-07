@@ -3,6 +3,7 @@
 {% from "catalog/templates/catalog_names.html" import price_with_unit, availability_name, product_moderation_name, moderation_badge %}
 {% from "catalog/templates/rejection_reasons.html" import rejection_reason_name %}
 {% from "seller_app/templates/rejection_notice.html" import rejection_reason_text %}
+{% from "photos/templates/photo_gallery.html" import hidden_photo_links, photo_alt, photo_link %}
 
 {# Товары точки: фильтр, строки с быстрыми действиями, окно удаления.
    Быстрые действия — обычные формы: без JavaScript страница перезагружается
@@ -119,12 +120,38 @@
   </div>
 {%- endmacro %}
 
-{# Строка товара: название, категория, бренд, страна, начало описания (две
-   строки, остальное — в правке) и дата изменения. id — для toggle-form.js
-   (замена строки), row-N — якорь для «Показать ещё» #}
+{# Миниатюра товара: главное фото и сколько их всего. Нажатие открывает
+   просмотр всех фото. У старых товаров без фото — заглушка #}
+{% macro product_thumbnail(product) -%}
+  {%- if product.photos %}
+    <div class="product-row__photo" data-photo-gallery>
+      {% call photo_link(product.photos[0], product.photos[0].small_url, photo_alt(product.name, 1), "product-thumbnail") %}
+        {%- if product.photos | length > 1 %}<span class="product-thumbnail__count" aria-hidden="true">{{ product.photos | length }}</span>{% endif -%}
+      {% endcall %}
+      {{ hidden_photo_links(product.photos[1:], product.name, 2) }}
+    </div>
+  {%- else %}
+    <span class="product-row__photo product-thumbnail product-thumbnail--empty" title="У товара нет фото">{{ icon("image") }}</span>
+  {%- endif %}
+{%- endmacro %}
+
+{# Значок проверки. Скрытый товар в очередь не попадает: проверка на паузе,
+   пока его не покажут покупателям (catalog/domain/moderation_queue.py) #}
+{% macro product_moderation_badge(product) -%}
+  {%- if product.is_hidden and product.moderation_status == "pending" %}
+    {{ moderation_badge("paused", "Проверка на паузе") }}
+  {%- else %}
+    {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
+  {%- endif %}
+{%- endmacro %}
+
+{# Строка товара: фото, название, категория, бренд, страна, начало описания
+   (две строки, остальное — в правке) и дата изменения. id — для
+   toggle-form.js (замена строки), row-N — якорь для «Показать ещё» #}
 {% macro product_row(page, product, number, csrf_token) -%}
   {%- set product_path = "/account/points/" ~ page.trade_point.id ~ "/products/" ~ product.id %}
   <li class="product-row{% if product.is_hidden %} product-row--hidden{% endif %}{% if product.availability == 'out_of_stock' %} product-row--out-of-stock{% endif %}" id="product-{{ product.id }}">
+    {{ product_thumbnail(product) }}
     <div class="product-row__main">
       <a class="product-row__name" id="row-{{ number }}" href="{{ product_path }}/edit">{{ product.name }}</a>
       <p class="product-row__meta">{{ product.category_name }}{% if product.brand %} · {{ product.brand }}{% endif %}{% if product.origin %} · {{ product.origin }}{% endif %}</p>
@@ -134,6 +161,8 @@
       <p class="product-row__updated">Изменён {{ product.updated_at | display_date }}</p>
       {% if product.moderation_status == "rejected" %}
         {{ product_rejection(product, product_path) }}
+      {% elif product.moderation_status == "pending" and product.is_hidden %}
+        <p class="product-row__note">Скрытые товары не проверяем. Покажете покупателям — товар вернётся в очередь.</p>
       {% endif %}
     </div>
     <p class="product-row__price">{{ price_with_unit(product.price, product.price_unit) }}</p>
@@ -141,7 +170,7 @@
        кнопок не сжимают название и описание #}
     <div class="product-row__footer">
       <div class="product-row__badges">
-        {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
+        {{ product_moderation_badge(product) }}
         {% if product.is_hidden %}<span class="status-badge status-badge--hidden">Скрыт от покупателей</span>{% endif %}
       </div>
       <div class="product-row__actions">

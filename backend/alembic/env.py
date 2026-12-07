@@ -19,15 +19,19 @@ import app.modules.catalog.domain.city
 import app.modules.catalog.domain.moderation_decision
 import app.modules.catalog.domain.product
 import app.modules.catalog.domain.product_category
+import app.modules.catalog.domain.product_photo
 import app.modules.catalog.domain.trade_point
+import app.modules.catalog.domain.trade_point_photo
 import app.modules.management_app.domain.user_block
+import app.modules.photos.domain.photo
 from app.core.database import Base
 from app.core.settings import settings
 
 config = context.config
 
+# Логи приложения не выключаем: в тестах миграции идут в том же процессе
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

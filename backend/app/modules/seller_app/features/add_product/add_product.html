@@ -5,6 +5,7 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/photo-uploader.js') }}" type="module"></script>
 {% endblock %}
 
 {# Новый товар — только у одобренной точки. Пока точка на проверке,
@@ -15,7 +16,7 @@
   {% if add_form.can_add_products %}
     <div class="panel">
       {{ product_form(
-        point_path ~ "/products/new", values, add_form.categories, choices, csrf_token, form_errors, field_errors,
+        point_path ~ "/products/new", values, photo_field, add_form.categories, choices, csrf_token, form_errors, field_errors,
         "Отправить на проверку",
         "Товар проверит модератор. До одобрения покупатели его не видят.",
         point_path,

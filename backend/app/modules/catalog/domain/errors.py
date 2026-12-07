@@ -179,6 +179,43 @@ class ConditionNotAccepted(AppError):
     field = "condition"
 
 
+# Фото товара и точки, аватарка точки
+
+
+# Параметр min_count — сколько фото нужно
+class PhotosRequired(AppError):
+    code = "CATALOG_PHOTOS_REQUIRED"
+    status_code = 400
+    field = "photo_ids"
+
+
+# Параметр max_count — сколько фото можно
+class TooManyPhotos(AppError):
+    code = "CATALOG_TOO_MANY_PHOTOS"
+    status_code = 400
+    field = "photo_ids"
+
+
+# Фото стёрто уборкой, чужое или id не тот. Ответ один: по нему нельзя
+# понять, существует ли чужое фото, а действие одно — загрузить заново
+class PhotoUnavailable(AppError):
+    code = "CATALOG_PHOTO_UNAVAILABLE"
+    status_code = 400
+    field = "photo_ids"
+
+
+class AvatarUnavailable(AppError):
+    code = "CATALOG_AVATAR_UNAVAILABLE"
+    status_code = 400
+    field = "avatar_photo_id"
+
+
+class AvatarNotSquare(AppError):
+    code = "CATALOG_AVATAR_NOT_SQUARE"
+    status_code = 400
+    field = "avatar_photo_id"
+
+
 # Поля товара
 
 

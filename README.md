@@ -4,7 +4,7 @@
 
 ## Что в репозитории
 
-- `backend/` — приложение на FastAPI: PostgreSQL, SQLAlchemy, Alembic, шаблоны Jinja2, фоновые задачи Celery (письма).
+- `backend/` — приложение на FastAPI: PostgreSQL, SQLAlchemy, Alembic, шаблоны Jinja2, фоновые задачи Celery (письма, уборка фото). Фото хранятся в S3, при разработке — в папке (`FILE_STORAGE` в `.env`).
 - `Dockerfile`, `entrypoint.prod.sh` — образ приложения.
 - `deploy/` — продовый compose (приложение, воркер и расписание Celery, RabbitMQ), конфиг nginx и шаблон переменных окружения.
 - `.github/workflows/ci-cd.yml` — сборка образа и выкладка на сервер.
@@ -17,3 +17,5 @@
 ## Лицензия
 
 PolyForm Shield 1.0.0: код можно читать, изучать, использовать и изменять для любых целей, кроме создания конкурирующего продукта. Подробно — [`LICENSE.md`](LICENSE.md). Название и логотип Donseller лицензией не передаются.
+
+Библиотеки в `backend/app/modules/site/static/vendor/` — чужие, у каждой своя лицензия MIT рядом с файлами.

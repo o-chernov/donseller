@@ -1,0 +1,54 @@
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import field_error %}
+{% from "catalog/templates/trade_point_avatar.html" import trade_point_letter %}
+{% from "seller_app/templates/photo_field.html" import upload_error_texts %}
+
+{# Аватарка точки: круг и кнопка выбора. Выбрали картинку — открывается окно,
+   где её двигают и приближают в круглой рамке (avatar-uploader.js). Готовый
+   квадрат загружается сразу, с формой уходит его id — поле avatar_photo_id.
+   Без JavaScript кнопок не видно, а прежняя аватарка остаётся.
+   field — AvatarField из seller_app/form_input.py #}
+{% macro avatar_field(field, name, field_errors) -%}
+  <div class="avatar-field" role="group" aria-labelledby="avatar-label" aria-describedby="avatar-hint{% if field_errors.avatar_photo_id %} avatar_photo_id-error{% endif %}" data-avatar-field data-side="{{ field.side }}" data-max-side="{{ field.max_side }}" data-min-short-side="{{ field.min_short_side }}"{% if field.tile %} data-chosen{% endif %}>
+    <div class="avatar-field__picture">
+      <img class="trade-point-avatar trade-point-avatar--large" {% if field.tile %}src="{{ field.tile.url }}" {% else %}hidden {% endif %}alt="" data-avatar-image />
+      <span class="trade-point-avatar trade-point-avatar--large avatar-field__empty" aria-hidden="true">{% if name %}{{ trade_point_letter(name) }}{% else %}{{ icon("store") }}{% endif %}</span>
+    </div>
+    <div class="avatar-field__text">
+      <p class="form-field__label" id="avatar-label">Аватарка <span class="form-field__optional">(необязательно)</span></p>
+      <p class="form-field__hint" id="avatar-hint">Логотип, вывеска или товар крупно. Без неё покупатели увидят круг с первой буквой названия</p>
+      <div class="avatar-field__actions">
+        <label class="button button--secondary button--small">
+          {{ icon("image") }}<span class="avatar-field__choose-text">Выбрать картинку</span><span class="avatar-field__replace-text">Заменить</span>
+          <input class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/avif" data-avatar-input />
+        </label>
+        <button class="button-link avatar-field__remove" type="button" data-avatar-remove>Убрать</button>
+      </div>
+      <p class="form-field__hint" role="status" data-avatar-status></p>
+      <p class="avatar-field__error" role="alert" data-avatar-error hidden><span class="form-field__error" data-avatar-error-text></span> <button class="button-link" type="button" data-avatar-retry>Повторить</button></p>
+      {{ field_error(field_errors, "avatar_photo_id") }}
+    </div>
+    <input type="hidden" name="avatar_photo_id" value="{{ field.tile.id if field.tile else '' }}" data-avatar-id />
+    {{ upload_error_texts(field.errors) }}
+  </div>
+{%- endmacro %}
+
+{# Окно кадрирования. Рисуется вне формы точки: Enter на ползунке иначе
+   отправил бы её #}
+{% macro avatar_crop_dialog() -%}
+  <dialog class="dialog crop-dialog" aria-labelledby="crop-dialog-title" data-crop-dialog>
+    <div class="dialog__form">
+      <h2 class="dialog__title" id="crop-dialog-title">Что попадёт в круг</h2>
+      <p class="dialog__text">Подвиньте картинку и приблизьте, чтобы главное было в круге.</p>
+      <div class="crop-dialog__area" data-crop-area></div>
+      <label class="crop-dialog__zoom">
+        <span>Приближение</span>
+        <input type="range" min="1" max="1" step="0.01" value="1" data-crop-zoom />
+      </label>
+      <div class="dialog__actions">
+        <button class="button button--primary" type="button" data-crop-done>Готово</button>
+        <button class="button button--secondary" type="button" data-crop-cancel>Отмена</button>
+      </div>
+    </div>
+  </dialog>
+{%- endmacro %}

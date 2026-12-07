@@ -1,10 +1,11 @@
 import json
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.modules.tariffs.domain.tariff import TARIFF_LIMITS, Tariff, TariffLimits
+from app.modules.tariffs.domain.tariff import TARIFF_LIMITS, Tariff
 from conftest import (
     add_product,
     confirm_email,
@@ -223,7 +224,9 @@ def test_free_tariff_allows_one_trade_point(client: TestClient) -> None:
 def test_bigger_tariff_limit_allows_second_trade_point(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(TARIFF_LIMITS, Tariff.FREE, TariffLimits(max_trade_points=2))
+    monkeypatch.setitem(
+        TARIFF_LIMITS, Tariff.FREE, replace(TARIFF_LIMITS[Tariff.FREE], max_trade_points=2)
+    )
     register(client)
     confirm_email()
     first_id = trade_point_id_from(create_trade_point(client))

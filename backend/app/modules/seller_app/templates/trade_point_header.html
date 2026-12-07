@@ -2,22 +2,33 @@
 {% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_moderation_name, moderation_badge, payment_method_name, legal_status_name %}
 {% from "seller_app/templates/opening_hours.html" import day_text, week_list %}
 {% from "seller_app/templates/rejection_notice.html" import rejection_block %}
+{% from "catalog/templates/trade_point_avatar.html" import trade_point_avatar %}
+{% from "photos/templates/photo_gallery.html" import photo_alt, photo_link %}
 
-{# Шапка точки: название, статус проверки, отказ с причиной, направления,
-   тип и адрес, время работы сегодня и по дням, оплата, ссылка, продавец,
-   описание. «Часы по дням» и «Описание» раскрываются элементом details —
-   без JavaScript. Ссылка — текстом: публичной страницы точки ещё нет.
-   Статуса и ИНН нет только у точек, созданных до этих полей.
+{# Шапка точки: аватарка, название, статус проверки, отказ с причиной, фото,
+   направления, тип и адрес, время работы сегодня и по дням, оплата, ссылка,
+   продавец, описание. «Часы по дням» и «Описание» раскрываются элементом
+   details — без JavaScript. Ссылка — текстом: публичной страницы точки ещё
+   нет. Фото, статуса и ИНН нет только у точек, созданных до этих полей,
+   фото — ещё у точек «из дома».
    card — TradePointCard из сервиса, today — сегодняшний день недели
    по Москве #}
 {% macro trade_point_header(card, weekdays, today) -%}
   <section class="panel trade-point-card" aria-labelledby="trade-point-name">
     <div class="trade-point-card__head">
+      {{ trade_point_avatar(card.avatar, card.name) }}
       <h2 class="trade-point-card__name" id="trade-point-name">{{ card.name }}</h2>
       {{ moderation_badge(card.moderation_status, trade_point_moderation_name(card.moderation_status)) }}
     </div>
     {% if card.moderation_status == "rejected" %}
       {{ rejection_block(card.rejection, "Точка не прошла проверку", "Исправьте данные и сохраните — точка снова уйдёт на проверку.") }}
+    {% endif %}
+    {% if card.photos %}
+      <div class="photo-strip" data-photo-gallery>
+        {% for photo in card.photos %}
+          {{ photo_link(photo, photo.small_url, photo_alt(card.name, loop.index), "photo-strip__photo") }}
+        {% endfor %}
+      </div>
     {% endif %}
     {% if card.category_names %}
       <p class="trade-point-card__line">

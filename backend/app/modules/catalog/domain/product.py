@@ -1,5 +1,6 @@
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -7,7 +8,8 @@ from enum import StrEnum
 
 from sqlalchemy import ForeignKey, Index, Numeric, String, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
+from sqlalchemy.sql.base import ExecutableOption
 from uuid6 import uuid7
 
 from app.core.database import Base
@@ -28,18 +30,30 @@ from app.modules.catalog.domain.errors import (
 )
 from app.modules.catalog.domain.item_condition import ItemCondition, parse_condition
 from app.modules.catalog.domain.moderation import (
+    PHOTOS_CONTENT_KEY,
+    ModeratedContent,
     ModeratedItemKind,
     ModerationStatus,
     ModerationSubject,
     needs_moderation_after_edit,
     send_to_moderation,
 )
+from app.modules.catalog.domain.photo_set import (
+    PhotoLimits,
+    arrange_photo_links,
+    moderated_photo_ids,
+    parse_photo_ids,
+    photo_order,
+)
+from app.modules.catalog.domain.product_photo import ProductPhoto
 from app.modules.catalog.domain.trade_point import TradePoint
+from app.modules.photos.domain.photo import Photo
 
 # Товар торговой точки. Три независимых состояния — три колонки: проверка
 # (moderation_status), наличие (availability) и скрытие продавцом (is_hidden).
-# Состояние товара (новый, б/у) и отметка маркировки — свои колонки.
-# Фото, характеристики и отзывы появятся своими таблицами со ссылкой на товар
+# Состояние товара (новый, б/у) и отметка маркировки — свои колонки, фото —
+# своя таблица (product_photo.py). Характеристики и отзывы появятся так же:
+# таблицами со ссылкой на товар
 
 NAME_MIN_LENGTH = 2
 NAME_MAX_LENGTH = 120
@@ -127,11 +141,32 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
+    # Фото по порядку, первое — главное. Пусто только у товаров, созданных
+    # раньше правила «нужно фото»: при сохранении формы оно обязательно.
+    # lazy="raise": загружаются явно (with_photos=True или product_photos)
+    # там, где нужны. Убранное из списка удаляется из таблицы (delete-orphan),
+    # а при удалении товара строки связи удаляет база (passive_deletes)
+    photo_links: Mapped[list[ProductPhoto]] = relationship(
+        lazy="raise",
+        order_by=ProductPhoto.position,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+# Загрузить фото товаров вместе с товарами: один запрос на весь список.
+# Своим запросом, а не соединением: с соединением PostgreSQL не дал бы
+# заблокировать строку товара (FOR UPDATE)
+def product_photos() -> ExecutableOption:
+    return selectinload(Product.photo_links).joinedload(ProductPhoto.photo, innerjoin=True)
+
 
 # Форма товара, как её прислал браузер: строки и отметка маркировки. Новый
 # товар — по умолчанию «новый», «шт.» и «в наличии»
 @dataclass(frozen=True)
 class ProductInput:
+    # Id загруженных фото по порядку
+    photo_ids: tuple[str, ...] = ()
     name: str = ""
     condition: str = ItemCondition.NEW.value
     category_id: str = ""
@@ -147,6 +182,9 @@ class ProductInput:
 # Проверенные поля товара
 @dataclass(frozen=True)
 class ProductFields:
+    # Фото: id по порядку, без повторов. Свои ли они, проверяет сервис
+    # (find_photos_to_place)
+    photo_ids: tuple[uuid.UUID, ...]
     name: str
     condition: ItemCondition
     category_id: uuid.UUID
@@ -196,11 +234,14 @@ def _optional_text(value: str, max_length: int, error: AppError, errors: list[Ap
     return text
 
 
-# Проверка формы товара: все ошибки сразу. Категория здесь проверяется только
-# как формат id — есть ли она в справочнике, проверяет сервис
-# (ensure_category_exists)
-def parse_product_input(raw: ProductInput) -> ProductFields:
+# Проверка формы товара: все ошибки сразу. Категория и фото здесь проверяются
+# только как формат id и число — есть ли они, проверяет сервис
+# (ensure_category_exists, find_photos_to_place). photo_limits — сколько фото
+# нужно и можно
+def parse_product_input(raw: ProductInput, photo_limits: PhotoLimits) -> ProductFields:
     errors: list[AppError] = []
+
+    photo_ids = parse_photo_ids(raw.photo_ids, photo_limits, errors)
 
     name = clean_single_line(raw.name)
     if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
@@ -258,6 +299,7 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
     ):
         raise ValidationFailed(errors)
     return ProductFields(
+        photo_ids=photo_ids,
         name=name,
         condition=condition,
         category_id=category_id,
@@ -271,9 +313,11 @@ def parse_product_input(raw: ProductInput) -> ProductFields:
     )
 
 
-# Форма правки, заполненная из товара
+# Форма правки, заполненная из товара. Фото должны быть загружены
+# (with_photos=True)
 def product_input_from(product: Product) -> ProductInput:
     return ProductInput(
+        photo_ids=tuple(str(photo_id) for photo_id in photo_order(product.photo_links)),
         name=product.name,
         condition=product.condition,
         category_id=str(product.category_id),
@@ -287,19 +331,22 @@ def product_input_from(product: Product) -> ProductInput:
     )
 
 
-# Текст, который проверяет модерация: его правка отправляет товар на проверку
-# снова, а копия уходит в журнал решений. Цена, единица, наличие, категория,
-# состояние, отметка маркировки и скрытие меняются без проверки
-def product_moderated_content(product: Product) -> dict[str, str | None]:
+# То, что проверяет модерация: текст и фото. Что из этого отправляет товар
+# на проверку снова — needs_moderation_after_edit, копия уходит в журнал
+# решений. Цена, единица, наличие, категория, состояние, отметка маркировки
+# и скрытие меняются без проверки. Фото должны быть загружены
+def product_moderated_content(product: Product) -> ModeratedContent:
     return {
         "name": product.name,
         "brand": product.brand,
         "origin": product.origin,
         "description": product.description,
+        PHOTOS_CONTENT_KEY: moderated_photo_ids(product.photo_links),
     }
 
 
-# Товар для решения проверки. Продавец — владелец точки товара
+# Товар для решения проверки. Продавец — владелец точки товара. Фото должны
+# быть загружены
 def product_moderation_subject(product: Product, seller_id: uuid.UUID) -> ModerationSubject:
     return ModerationSubject(
         kind=ModeratedItemKind.PRODUCT,
@@ -310,7 +357,8 @@ def product_moderation_subject(product: Product, seller_id: uuid.UUID) -> Modera
     )
 
 
-def _assign_fields(product: Product, fields: ProductFields) -> None:
+def _assign_fields(product: Product, fields: ProductFields, photos: Sequence[Photo]) -> None:
+    product.photo_links = arrange_photo_links(product.photo_links, photos, ProductPhoto)
     product.name = fields.name
     product.search_key = search_key(fields.name)
     product.condition = fields.condition
@@ -324,22 +372,35 @@ def _assign_fields(product: Product, fields: ProductFields) -> None:
     product.has_marking_code = fields.has_marking_code
 
 
-# Новый товар — сразу «на проверке», не скрыт. Коммитит вызвавший сервис
+# Новый товар — сразу «на проверке», не скрыт. photos — фото из формы
+# по порядку (find_photos_to_place). Коммитит вызвавший сервис
 def add_product(
-    session: AsyncSession, trade_point_id: uuid.UUID, fields: ProductFields, now: datetime
+    session: AsyncSession,
+    trade_point_id: uuid.UUID,
+    fields: ProductFields,
+    photos: Sequence[Photo],
+    now: datetime,
 ) -> Product:
     product = Product(id=uuid7(), trade_point_id=trade_point_id, is_hidden=False)
-    _assign_fields(product, fields)
+    _assign_fields(product, fields, photos)
     send_to_moderation(product, now)
     session.add(product)
     return product
 
 
-# Правка товара. Возвращает, ушёл ли товар на проверку снова
-def apply_product_fields(product: Product, fields: ProductFields, now: datetime) -> bool:
-    text_before = product_moderated_content(product)
-    _assign_fields(product, fields)
-    if needs_moderation_after_edit(product, product_moderated_content(product) != text_before):
+# Правка товара. Фото товара должны быть загружены (with_photos=True): по ним
+# видно, изменилось ли проверяемое. Возвращает, ушёл ли товар на проверку снова
+def apply_product_fields(
+    product: Product, fields: ProductFields, photos: Sequence[Photo], now: datetime
+) -> bool:
+    content_before = product_moderated_content(product)
+    order_before = photo_order(product.photo_links)
+    _assign_fields(product, fields, photos)
+    if photo_order(product.photo_links) != order_before:
+        # Фото — в своей таблице. Поменялись только они — строка товара
+        # не изменилась бы, и «Изменён» показывал бы старую дату
+        product.updated_at = now
+    if needs_moderation_after_edit(product, content_before, product_moderated_content(product)):
         send_to_moderation(product, now)
         return True
     return False
@@ -359,13 +420,14 @@ async def delete_product(session: AsyncSession, product: Product) -> None:
 
 # Товар внутри точки. Точку вызывающий уже проверил правилом владения
 # (find_seller_trade_point); товар другой точки и кривой id дают ту же ошибку,
-# что и несуществующий
+# что и несуществующий. with_photos — загрузить фото (правка)
 async def find_point_product(
     session: AsyncSession,
     trade_point_id: uuid.UUID,
     product_id: uuid.UUID | None,
     *,
     for_update: bool = False,
+    with_photos: bool = False,
 ) -> Product:
     if product_id is None:
         raise ProductNotFound()
@@ -374,15 +436,17 @@ async def find_point_product(
     )
     if for_update:
         statement = statement.with_for_update()
+    if with_photos:
+        statement = statement.options(product_photos())
     product = await session.scalar(statement)
     if product is None:
         raise ProductNotFound()
     return product
 
 
-# Товар по id вместе с его точкой (продавец — владелец точки), без проверки
-# владельца — для проверки админом (позже ИИ). Блокируется только строка
-# товара. Нет товара или кривой id (None) — «товар не найден»
+# Товар по id с фото и вместе с его точкой (продавец — владелец точки), без
+# проверки владельца — для проверки админом (позже ИИ). Блокируется только
+# строка товара. Нет товара или кривой id (None) — «товар не найден»
 async def find_product_with_trade_point(
     session: AsyncSession, product_id: uuid.UUID | None, *, for_update: bool = False
 ) -> tuple[Product, TradePoint]:
@@ -392,6 +456,7 @@ async def find_product_with_trade_point(
         select(Product, TradePoint)
         .join(TradePoint, TradePoint.id == Product.trade_point_id)
         .where(Product.id == product_id)
+        .options(product_photos())
     )
     if for_update:
         statement = statement.with_for_update(of=Product)

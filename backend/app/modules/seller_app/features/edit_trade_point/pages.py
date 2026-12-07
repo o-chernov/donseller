@@ -20,7 +20,9 @@ from app.modules.seller_app.features.edit_trade_point.service import (
     update_trade_point,
 )
 from app.modules.seller_app.form_input import (
+    avatar_field,
     form_text,
+    photo_field,
     trade_point_form_choices,
     trade_point_input_from_form,
 )
@@ -57,6 +59,8 @@ async def _page(
             {
                 "current_user": seller,
                 "edit_form": edit_form,
+                "avatar_field": avatar_field(edit_form.values.avatar_photo_id),
+                "photo_field": photo_field(edit_form.values.photo_ids, edit_form.photo_limits),
                 "choices": trade_point_form_choices(),
             },
             errors or [],

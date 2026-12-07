@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -9,6 +9,7 @@ from sqlalchemy import Column, ForeignKey, String, Table, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
+from sqlalchemy.sql.base import ExecutableOption
 from uuid6 import uuid7
 
 from app.core.database import Base
@@ -40,6 +41,9 @@ from app.modules.catalog.domain.legal_status import (
     parse_legal_status,
 )
 from app.modules.catalog.domain.moderation import (
+    AVATAR_CONTENT_KEY,
+    PHOTOS_CONTENT_KEY,
+    ModeratedContent,
     ModeratedItemKind,
     ModerationStatus,
     ModerationSubject,
@@ -53,8 +57,18 @@ from app.modules.catalog.domain.opening_hours import (
     WeeklyHours,
     parse_weekly_hours,
 )
+from app.modules.catalog.domain.photo_set import (
+    PhotoLimits,
+    arrange_photo_links,
+    moderated_photo_ids,
+    parse_avatar_photo_id,
+    parse_photo_ids,
+    photo_order,
+)
 from app.modules.catalog.domain.product_category import ProductCategory, find_categories
+from app.modules.catalog.domain.trade_point_photo import TradePointPhoto
 from app.modules.catalog.domain.trade_point_slug import SLUG_MAX_LENGTH, parse_slug
+from app.modules.photos.domain.photo import Photo
 
 # Торговая точка продавца: магазин, место на рынке или «без точки, из дома».
 # В интерфейсе — «точка», у продавца — «Моя точка». Создаёт и правит её
@@ -84,6 +98,8 @@ class TradePointKind(StrEnum):
 # Без своего места адрес можно не указывать: не все хотят показывать
 # домашний адрес
 KINDS_WITH_OPTIONAL_ADDRESS = frozenset({TradePointKind.HOME_BASED})
+# И фото точки тоже: показывать было бы нечего, кроме своего дома
+KINDS_WITH_OPTIONAL_PHOTOS = frozenset({TradePointKind.HOME_BASED})
 
 
 class PaymentMethod(StrEnum):
@@ -138,6 +154,9 @@ class TradePoint(Base):
     description: Mapped[str | None] = mapped_column(String(DESCRIPTION_MAX_LENGTH))
     legal_status: Mapped[LegalStatus | None]
     inn: Mapped[str | None] = mapped_column(String(INN_MAX_LENGTH))
+    # Аватарка — по желанию. Без каскада: база не даст стереть фото, пока оно
+    # стоит аватаркой. Индекс — уборка ищет, используется ли фото
+    avatar_photo_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("photos.id"), index=True)
     moderation_status: Mapped[ModerationStatus]
     # Без значения по умолчанию: запись, не прошедшая send_to_moderation,
     # не попадёт в базу
@@ -145,15 +164,37 @@ class TradePoint(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
-    # Направления, в порядке списка категорий. lazy="raise": загружаются явно
-    # (with_categories=True или selectinload) только там, где нужны, —
+    # Направления, фото и аватарка. lazy="raise": загружаются явно
+    # (with_details=True или trade_point_details) только там, где нужны, —
     # забытая загрузка падает в тестах, а не делает тихий запрос.
     # passive_deletes: при удалении точки строки связи удаляет база
+
+    # Направления, в порядке списка категорий
     categories: Mapped[list[ProductCategory]] = relationship(
         secondary=trade_point_categories,
         lazy="raise",
         order_by=ProductCategory.position,
         passive_deletes=True,
+    )
+    # Фото по порядку, первое — главное. Убранное из списка удаляется
+    # из таблицы (delete-orphan)
+    photo_links: Mapped[list[TradePointPhoto]] = relationship(
+        lazy="raise",
+        order_by=TradePointPhoto.position,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    avatar: Mapped[Photo | None] = relationship(lazy="raise")
+
+
+# Загрузить вместе с точками всё, что показывают и проверяют: направления,
+# фото и аватарку. Своими запросами, а не соединением: с соединением PostgreSQL
+# не дал бы заблокировать строку точки (FOR UPDATE)
+def trade_point_details() -> tuple[ExecutableOption, ...]:
+    return (
+        selectinload(TradePoint.categories),
+        selectinload(TradePoint.photo_links).joinedload(TradePointPhoto.photo, innerjoin=True),
+        selectinload(TradePoint.avatar),
     )
 
 
@@ -161,6 +202,10 @@ class TradePoint(Base):
 # форма правки, заполненная из точки (trade_point_input_from)
 @dataclass(frozen=True)
 class TradePointInput:
+    # Id загруженной аватарки или пусто
+    avatar_photo_id: str = ""
+    # Id загруженных фото по порядку
+    photo_ids: tuple[str, ...] = ()
     name: str = ""
     slug: str = ""
     goods_condition: str = ""
@@ -182,6 +227,10 @@ class TradePointInput:
 # Проверенные поля точки
 @dataclass(frozen=True)
 class TradePointFields:
+    # Аватарка и фото: id из формы. Свои ли они, проверяет сервис
+    # (find_avatar_to_place, find_photos_to_place)
+    avatar_photo_id: uuid.UUID | None
+    photo_ids: tuple[uuid.UUID, ...]
     name: str
     slug: str
     goods_condition: ItemCondition
@@ -228,12 +277,14 @@ def _categories_invalid() -> TradePointCategoriesInvalid:
 
 
 # Проверка формы точки: все ошибки сразу, чтобы человек исправил их за один раз.
-# Город и направления здесь проверяются только как формат id — есть ли они
-# в справочнике, проверяет сервис (ensure_city_exists,
-# find_trade_point_categories). Свободна ли ссылка — тоже сервис
-# (ensure_slug_free)
-def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
+# Город, направления и фото здесь проверяются только как формат id и число —
+# есть ли они, проверяет сервис (ensure_city_exists, find_trade_point_categories,
+# find_photos_to_place). Свободна ли ссылка — тоже сервис (ensure_slug_free).
+# photo_limits — сколько фото нужно и можно
+def parse_trade_point_input(raw: TradePointInput, photo_limits: PhotoLimits) -> TradePointFields:
     errors: list[AppError] = []
+
+    avatar_photo_id = parse_avatar_photo_id(raw.avatar_photo_id, errors)
 
     name = clean_single_line(raw.name)
     if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
@@ -258,6 +309,11 @@ def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
         kind = TradePointKind(raw.kind)
     except ValueError:
         errors.append(TradePointKindRequired())
+
+    # Тип ещё не выбран — обязательны ли фото, пока неизвестно
+    if kind is None or kind in KINDS_WITH_OPTIONAL_PHOTOS:
+        photo_limits = replace(photo_limits, min_count=0)
+    photo_ids = parse_photo_ids(raw.photo_ids, photo_limits, errors)
 
     city_id = parse_uuid(raw.city_id)
     if city_id is None:
@@ -337,6 +393,8 @@ def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
     ):
         raise ValidationFailed(errors)
     return TradePointFields(
+        avatar_photo_id=avatar_photo_id,
+        photo_ids=photo_ids,
         name=name,
         slug=slug,
         goods_condition=goods_condition,
@@ -355,10 +413,12 @@ def parse_trade_point_input(raw: TradePointInput) -> TradePointFields:
     )
 
 
-# Форма правки, заполненная из точки. Направления должны быть загружены
-# (with_categories=True)
+# Форма правки, заполненная из точки. Направления и фото должны быть загружены
+# (with_details=True)
 def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
     return TradePointInput(
+        avatar_photo_id=str(trade_point.avatar_photo_id or ""),
+        photo_ids=tuple(str(photo_id) for photo_id in photo_order(trade_point.photo_links)),
         name=trade_point.name,
         slug=trade_point.slug,
         goods_condition=trade_point.goods_condition,
@@ -376,15 +436,17 @@ def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
     )
 
 
-# То, что проверяет модерация. Правка отправляет точку на проверку снова,
-# а копия уходит в журнал решений. Сюда входят:
+# То, что проверяет модерация. Что из этого отправляет точку на проверку
+# снова — needs_moderation_after_edit, копия уходит в журнал решений.
+# Сюда входят:
 # - текст: название, адрес, место, примечание, описание, ссылка;
 # - направления: без этого «Мебель» после одобрения сменили бы
 #   на «Продукты», и проверка профиля была бы обойдена;
-# - статус продавца и ИНН: проверяющий сверяет их с ФНС.
+# - статус продавца и ИНН: проверяющий сверяет их с ФНС;
+# - фото и аватарка.
 # Тип, город, часы и способы оплаты — значения из списков, их правка
-# проверки не требует. Направления должны быть загружены
-def trade_point_moderated_content(trade_point: TradePoint) -> dict[str, str | None]:
+# проверки не требует. Направления и фото должны быть загружены
+def trade_point_moderated_content(trade_point: TradePoint) -> ModeratedContent:
     return {
         "name": trade_point.name,
         "slug": trade_point.slug,
@@ -395,10 +457,15 @@ def trade_point_moderated_content(trade_point: TradePoint) -> dict[str, str | No
         "categories": ", ".join(category.name for category in trade_point.categories) or None,
         "legal_status": trade_point.legal_status,
         "inn": trade_point.inn,
+        PHOTOS_CONTENT_KEY: moderated_photo_ids(trade_point.photo_links),
+        AVATAR_CONTENT_KEY: (
+            str(trade_point.avatar_photo_id) if trade_point.avatar_photo_id else None
+        ),
     }
 
 
-# Точка для решения проверки: продавец и проверяемый текст
+# Точка для решения проверки: продавец и проверяемое. Направления и фото
+# должны быть загружены
 def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject:
     return ModerationSubject(
         kind=ModeratedItemKind.TRADE_POINT,
@@ -410,8 +477,19 @@ def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject
 
 
 def _assign_fields(
-    trade_point: TradePoint, fields: TradePointFields, categories: list[ProductCategory]
+    trade_point: TradePoint,
+    fields: TradePointFields,
+    categories: list[ProductCategory],
+    photos: Sequence[Photo],
+    avatar: Photo | None,
 ) -> None:
+    trade_point.photo_links = arrange_photo_links(
+        trade_point.photo_links, photos, TradePointPhoto
+    )
+    # И связь, и id: по id считается проверяемое, а SQLAlchemy заполнил бы
+    # его только при записи в базу
+    trade_point.avatar = avatar
+    trade_point.avatar_photo_id = avatar.id if avatar is not None else None
     trade_point.name = fields.name
     trade_point.slug = fields.slug
     trade_point.goods_condition = fields.goods_condition
@@ -429,34 +507,43 @@ def _assign_fields(
 
 
 # Новая точка — сразу «на проверке». categories — направления из справочника
-# (find_trade_point_categories). Коммитит вызвавший сервис
+# (find_trade_point_categories), photos и avatar — фото из формы
+# (find_photos_to_place, find_avatar_to_place). Коммитит вызвавший сервис
 def add_trade_point(
     session: AsyncSession,
     seller_id: uuid.UUID,
     fields: TradePointFields,
     categories: list[ProductCategory],
+    photos: Sequence[Photo],
+    avatar: Photo | None,
     now: datetime,
 ) -> TradePoint:
     trade_point = TradePoint(id=uuid7(), seller_id=seller_id)
-    _assign_fields(trade_point, fields, categories)
+    _assign_fields(trade_point, fields, categories, photos, avatar)
     send_to_moderation(trade_point, now)
     session.add(trade_point)
     return trade_point
 
 
-# Правка точки. Направления точки должны быть загружены (with_categories=True):
-# по ним видно, изменилось ли проверяемое. Возвращает, ушла ли точка
-# на проверку снова
+# Правка точки. Направления и фото точки должны быть загружены
+# (with_details=True): по ним видно, изменилось ли проверяемое. Возвращает,
+# ушла ли точка на проверку снова
 def apply_trade_point_fields(
     trade_point: TradePoint,
     fields: TradePointFields,
     categories: list[ProductCategory],
+    photos: Sequence[Photo],
+    avatar: Photo | None,
     now: datetime,
 ) -> bool:
     content_before = trade_point_moderated_content(trade_point)
-    _assign_fields(trade_point, fields, categories)
+    order_before = photo_order(trade_point.photo_links)
+    _assign_fields(trade_point, fields, categories, photos, avatar)
+    if photo_order(trade_point.photo_links) != order_before:
+        # Фото — в своей таблице: строка точки сама не отметила бы правку
+        trade_point.updated_at = now
     if needs_moderation_after_edit(
-        trade_point, trade_point_moderated_content(trade_point) != content_before
+        trade_point, content_before, trade_point_moderated_content(trade_point)
     ):
         send_to_moderation(trade_point, now)
         return True
@@ -493,15 +580,15 @@ async def delete_trade_point(session: AsyncSession, trade_point: TradePoint) -> 
 
 
 # Точка продавца. Одно правило владения для всех мест: чужая, несуществующая
-# и кривой id из адреса (None) дают одну и ту же ошибку. with_categories —
-# загрузить направления (шапка, правка)
+# и кривой id из адреса (None) дают одну и ту же ошибку. with_details —
+# загрузить направления, фото и аватарку (шапка, правка)
 async def find_seller_trade_point(
     session: AsyncSession,
     seller_id: uuid.UUID,
     trade_point_id: uuid.UUID | None,
     *,
     for_update: bool = False,
-    with_categories: bool = False,
+    with_details: bool = False,
 ) -> TradePoint:
     if trade_point_id is None:
         raise TradePointNotFound()
@@ -510,8 +597,8 @@ async def find_seller_trade_point(
     )
     if for_update:
         statement = statement.with_for_update()
-    if with_categories:
-        statement = statement.options(selectinload(TradePoint.categories))
+    if with_details:
+        statement = statement.options(*trade_point_details())
     trade_point = await session.scalar(statement)
     if trade_point is None:
         raise TradePointNotFound()
@@ -525,15 +612,15 @@ async def find_trade_point(
     trade_point_id: uuid.UUID | None,
     *,
     for_update: bool = False,
-    with_categories: bool = False,
+    with_details: bool = False,
 ) -> TradePoint:
     if trade_point_id is None:
         raise TradePointNotFound()
     statement = select(TradePoint).where(TradePoint.id == trade_point_id)
     if for_update:
         statement = statement.with_for_update()
-    if with_categories:
-        statement = statement.options(selectinload(TradePoint.categories))
+    if with_details:
+        statement = statement.options(*trade_point_details())
     trade_point = await session.scalar(statement)
     if trade_point is None:
         raise TradePointNotFound()

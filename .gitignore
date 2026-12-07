@@ -62,6 +62,10 @@ postgres_data/
 *.db
 *.sqlite3
 
+# Фото из локального хранилища (LOCAL_MEDIA_DIR), если папка внутри проекта
+/media/
+/backend/media/
+
 # Логи и кэш FastAPI / приложения
 *.log
 logs/

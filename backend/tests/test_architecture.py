@@ -1,4 +1,5 @@
 import ast
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -93,7 +94,7 @@ MODULES_DIR = APP_DIR / "modules"
 # Группы модулей. Базовые устойчивы: от них зависят многие, сами они почти
 # ни от кого. Продуктовые — сценарии и страницы. Новый модуль нужно отнести
 # к одной из групп, иначе упадёт test_every_module_has_a_group
-BASE_MODULES = frozenset({"auth", "catalog", "tariffs"})
+BASE_MODULES = frozenset({"auth", "catalog", "photos", "tariffs"})
 PRODUCT_MODULES = frozenset({"management_app", "seller_app", "site"})
 
 # Что из чужого модуля можно импортировать: продуктовому из базового —
@@ -275,3 +276,112 @@ def test_module_graph_has_no_cycles() -> None:
 def test_cycle_search_finds_cycles() -> None:
     assert _find_cycles({"a": ["b"], "b": ["c"], "c": ["a"]}) == [["a", "b", "c", "a"]]
     assert _find_cycles({"a": ["b"], "b": ["c"]}) == []
+
+
+# Библиотеки за прокладками — principles.md, раздел «Библиотеки». Каждую знает
+# один наш файл (у браузерных ещё и файл стилей), остальной код просит его
+# своими словами. Уйти от библиотеки — переписать этот файл. Каркас проекта
+# (FastAPI, SQLAlchemy, Celery, Jinja2) в прокладки не завёрнут
+
+STATIC_DIR = MODULES_DIR / "site" / "static"
+VENDOR_DIR = STATIC_DIR / "vendor"
+
+
+# Пакеты Python и единственный файл, где их можно импортировать
+PYTHON_LIBRARY_ADAPTERS = {
+    "PIL": "app/core/images.py",
+    "boto3": "app/core/s3_file_storage.py",
+    "botocore": "app/core/s3_file_storage.py",
+}
+
+# Браузерные библиотеки: по какому слову узнать их имена (классы, атрибуты,
+# переменные) и в каких файлах сайта они могут встречаться
+BROWSER_LIBRARY_ADAPTERS = {
+    "sortable": {"js/photo-sorting.js"},
+    "cropper": {"js/image-cropping.js", "css/photo-libraries.css"},
+    "photoswipe|pswp": {"js/photo-viewing.js", "css/photo-libraries.css"},
+}
+
+
+def test_python_libraries_are_imported_only_by_their_adapters() -> None:
+    importers: dict[str, set[str]] = defaultdict(set)
+    for path in APP_DIR.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                modules = [node.module or ""]
+            else:
+                continue
+            for module in modules:
+                importers[module.partition(".")[0]].add(path.relative_to(BACKEND_DIR).as_posix())
+
+    assert {name: importers[name] for name in PYTHON_LIBRARY_ADAPTERS} == {
+        name: {adapter} for name, adapter in PYTHON_LIBRARY_ADAPTERS.items()
+    }
+
+
+# Имена библиотек не выходят из своих файлов: ни в шаблоны, ни в стили сайта,
+# ни в другие скрипты, ни в Python
+def test_browser_libraries_are_known_only_to_their_adapters() -> None:
+    files = {
+        path: path.read_text(encoding="utf-8")
+        for pattern in ("*.py", "*.html", "*.txt", "*.css", "*.js")
+        for path in MODULES_DIR.rglob(pattern)
+        if VENDOR_DIR not in path.parents
+    }
+
+    for names, adapters in BROWSER_LIBRARY_ADAPTERS.items():
+        mentioned_in = {
+            path.relative_to(STATIC_DIR).as_posix()
+            if STATIC_DIR in path.parents
+            else path.relative_to(BACKEND_DIR).as_posix()
+            for path, content in files.items()
+            if re.search(names, content, re.IGNORECASE)
+        }
+        assert mentioned_in == adapters, names
+
+
+# Файлы библиотек — у нас, с версией в имени папки и лицензией рядом.
+# С чужих серверов страницы ничего не загружают
+def test_browser_libraries_are_stored_with_version_and_license() -> None:
+    folders = [path for path in VENDOR_DIR.iterdir()]
+
+    assert {folder.name for folder in folders} == {
+        "cropperjs-1.7.0",
+        "photoswipe-5.4.4",
+        "sortablejs-1.15.7",
+    }
+    for folder in folders:
+        assert "MIT" in (folder / "LICENSE").read_text(encoding="utf-8"), folder.name
+
+
+# Как страница, стиль или скрипт могут загрузить что-то с чужого сервера.
+# Обычные ссылки (<a href>) сюда не относятся
+EXTERNAL_LOADING = re.compile(
+    r"""
+    <(?:script|link|img)\b[^>]*\b(?:src|href)="(?:https?:)?//  # теги
+    | @import\s                                                # стили из стилей
+    | url\(["']?(?:https?:)?//                                 # картинки и шрифты стилей
+    | \bimport\b[^;]*["']https?://                             # модули JavaScript
+    """,
+    re.VERBOSE,
+)
+
+
+def test_pages_load_nothing_from_other_servers() -> None:
+    files = [*MODULES_DIR.rglob("*.html"), *STATIC_DIR.glob("*/*.css"), *STATIC_DIR.glob("*/*.js")]
+
+    assert [
+        path.name for path in files if EXTERNAL_LOADING.search(path.read_text(encoding="utf-8"))
+    ] == []
+    # Проверка самой проверки
+    assert EXTERNAL_LOADING.search('<script src="https://cdn.example/x.js">')
+    assert not EXTERNAL_LOADING.search('<a href="https://t.me/example">')
+
+
+# Воркеру и расписанию картинки не нужны, а S3 — только когда есть что стирать:
+# клиент S3 занял бы заметную часть их памяти
+def test_worker_does_not_load_heavy_libraries_at_start() -> None:
+    assert _packages_loaded_by(["app.worker"]) & {"PIL", "boto3", "botocore"} == set()

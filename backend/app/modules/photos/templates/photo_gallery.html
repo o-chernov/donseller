@@ -1,0 +1,27 @@
+{# Готовые фото на страницах: миниатюра — ссылка на большое фото. Без
+   JavaScript ссылка просто открывает фото, photo-viewer.js вместо этого
+   показывает его поверх страницы вместе с соседними: все ссылки внутри
+   одного элемента с data-photo-gallery листаются как один набор.
+   photo — PhotoView из сервиса. Какой файл взять (small_url или medium_url),
+   решает вызывающий: он знает, какой величины будет миниатюра #}
+
+{# Подпись фото для экранных чтецов: «Унитаз-компакт, фото 2» #}
+{% macro photo_alt(title, number) -%}
+  {{ title }}, фото {{ number }}
+{%- endmacro %}
+
+{# Миниатюра-ссылка. alt — подпись фото, {% call %} — что нарисовать поверх #}
+{% macro photo_link(photo, thumbnail_url, alt, css_class) -%}
+  <a class="{{ css_class }}" href="{{ photo.large_url }}" data-photo-link data-photo-width="{{ photo.width }}" data-photo-height="{{ photo.height }}" data-photo-alt="{{ alt }}">
+    <img src="{{ thumbnail_url }}" alt="{{ alt }}" loading="lazy" decoding="async" />
+    {{- caller() if caller else "" -}}
+  </a>
+{%- endmacro %}
+
+{# Фото, которых на странице не видно, но просмотр до них долистывает.
+   Ссылки скрыты и картинок внутри нет: лишнего браузер не скачивает #}
+{% macro hidden_photo_links(photos, title, first_number) -%}
+  {%- for photo in photos %}
+    <a href="{{ photo.large_url }}" hidden data-photo-link data-photo-width="{{ photo.width }}" data-photo-height="{{ photo.height }}" data-photo-alt="{{ photo_alt(title, first_number + loop.index0) }}"></a>
+  {%- endfor %}
+{%- endmacro %}

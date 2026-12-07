@@ -13,13 +13,16 @@ from app.modules.auth.domain.user import User
 from app.modules.catalog.domain.trade_point import TradePointInput
 from app.modules.seller_app.features.create_trade_point.service import (
     create_trade_point,
+    find_form_photo_limits,
     find_opening_state,
     list_form_categories,
     list_form_cities,
     new_trade_point_input,
 )
 from app.modules.seller_app.form_input import (
+    avatar_field,
     form_text,
+    photo_field,
     trade_point_form_choices,
     trade_point_input_from_form,
 )
@@ -46,6 +49,10 @@ async def _page(
             "current_user": seller,
             "state": await find_opening_state(session, seller.id),
             "values": values,
+            "avatar_field": avatar_field(values.avatar_photo_id),
+            "photo_field": photo_field(
+                values.photo_ids, await find_form_photo_limits(session, seller.id)
+            ),
             "cities": await list_form_cities(session),
             "categories": await list_form_categories(session),
             "choices": trade_point_form_choices(),

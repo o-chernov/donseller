@@ -53,6 +53,20 @@
     Неверный код. Осталось попыток: {{ error.params.attempts_left }}
   {%- elif error.code == "AUTH_PASSWORD_CHANGE_EXPIRED" -%}
     Код больше не действует. Отправьте код ещё раз или начните смену пароля заново
+  {%- elif error.code == "AUTH_LOGIN_REQUIRED" -%}
+    Вы вышли из аккаунта. Войдите снова и повторите
+  {%- elif error.code == "AUTH_ACCOUNT_BLOCKED" -%}
+    Аккаунт заблокирован. Причина — в кабинете
+  {%- elif error.code == "PHOTOS_FILE_TOO_LARGE" -%}
+    Фото слишком большое: можно до {{ error.params.max_megabytes }} МБ и {{ error.params.max_megapixels }} мегапикселей
+  {%- elif error.code == "PHOTOS_FILE_UNREADABLE" -%}
+    Файл не открывается как фото. Подойдут JPEG, PNG и WebP
+  {%- elif error.code == "PHOTOS_TOO_SMALL" -%}
+    Фото маленькое или слишком вытянутое: нужно от {{ error.params.min_side }} точек по короткой стороне
+  {%- elif error.code == "PHOTOS_TEMPORARILY_UNAVAILABLE" -%}
+    Фото не загрузилось: нет связи или сервер занят. Нажмите «Повторить»
+  {%- elif error.code == "PHOTOS_UPLOAD_LIMIT_REACHED" -%}
+    За сутки загружено слишком много фото. Попробуйте завтра
   {%- elif error.code == "MANAGEMENT_USER_NOT_FOUND" -%}
     Пользователь не найден
   {%- elif error.code == "MANAGEMENT_USER_CANNOT_BE_BLOCKED" -%}
@@ -119,6 +133,20 @@
     Выберите, новые товары или б/у
   {%- elif error.code == "CATALOG_CONDITION_NOT_ACCEPTED" -%}
     Сейчас на Donseller можно продавать только новые товары
+  {%- elif error.code == "CATALOG_PHOTOS_REQUIRED" -%}
+    {%- if error.params.min_count == 1 -%}
+      Добавьте хотя бы одно фото
+    {%- else -%}
+      Добавьте фото: нужно не меньше {{ error.params.min_count }}
+    {%- endif -%}
+  {%- elif error.code == "CATALOG_TOO_MANY_PHOTOS" -%}
+    Можно добавить не больше {{ error.params.max_count }} фото
+  {%- elif error.code == "CATALOG_PHOTO_UNAVAILABLE" -%}
+    Часть фото больше недоступна. Уберите плитки без картинки и загрузите эти фото заново
+  {%- elif error.code == "CATALOG_AVATAR_UNAVAILABLE" -%}
+    Аватарка больше недоступна. Выберите картинку ещё раз
+  {%- elif error.code == "CATALOG_AVATAR_NOT_SQUARE" -%}
+    Аватарка должна быть квадратной. Выберите картинку ещё раз
   {%- elif error.code == "CATALOG_PRODUCT_NAME_INVALID" -%}
     Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_CATEGORY_REQUIRED" -%}

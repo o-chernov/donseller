@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.auth.domain.user import User
 from app.modules.catalog.domain.city import CityOption, ensure_city_exists, list_city_options
 from app.modules.catalog.domain.opening_hours import WEEKDAYS, DayInput, Weekday
+from app.modules.catalog.domain.photo_set import (
+    PhotoLimits,
+    find_avatar_to_place,
+    find_photos_to_place,
+)
 from app.modules.catalog.domain.product_category import CategoryOption, list_category_options
 from app.modules.catalog.domain.trade_point import (
     TradePointInput,
@@ -17,6 +22,7 @@ from app.modules.catalog.domain.trade_point import (
     find_trade_point_categories,
     parse_trade_point_input,
 )
+from app.modules.seller_app.domain.photo_limits import find_photo_limits
 from app.modules.seller_app.domain.trade_point_opening import (
     OpeningBlock,
     ensure_can_open,
@@ -86,6 +92,11 @@ async def list_form_categories(session: AsyncSession) -> tuple[CategoryOption, .
     return await list_category_options(session)
 
 
+# Сколько фото нужно и можно в форме точки
+async def find_form_photo_limits(session: AsyncSession, seller_id: uuid.UUID) -> PhotoLimits:
+    return (await find_photo_limits(session, seller_id)).trade_point
+
+
 # Сначала условия (email, тариф), потом поля: если открыть точку нельзя,
 # продавцу не нужно исправлять форму. Возвращает id новой точки
 async def create_trade_point(
@@ -96,9 +107,11 @@ async def create_trade_point(
     open_count = await count_seller_trade_points(session, seller_id)
     ensure_can_open(seller.is_email_verified, open_count, tariff.limits.max_trade_points)
 
-    fields = parse_trade_point_input(raw)
+    fields = parse_trade_point_input(raw, await find_form_photo_limits(session, seller_id))
     await ensure_city_exists(session, fields.city_id)
     categories = await find_trade_point_categories(session, fields.category_ids)
+    photos = await find_photos_to_place(session, seller_id, fields.photo_ids)
+    avatar = await find_avatar_to_place(session, seller_id, fields.avatar_photo_id)
     await ensure_slug_free(session, fields.slug, except_trade_point_id=None)
     try:
         # Запись — в точке сохранения (SAVEPOINT). Если ссылку заняла другая
@@ -107,7 +120,9 @@ async def create_trade_point(
         # останутся целы. Тогда та же проверка покажет ошибку под полем
         # «Ссылка»; если ссылка свободна, причина другая — ошибка идёт дальше
         async with session.begin_nested():
-            trade_point = add_trade_point(session, seller_id, fields, categories, now)
+            trade_point = add_trade_point(
+                session, seller_id, fields, categories, photos, avatar, now
+            )
     except IntegrityError:
         await ensure_slug_free(session, fields.slug, except_trade_point_id=None)
         raise

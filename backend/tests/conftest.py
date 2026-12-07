@@ -1,8 +1,10 @@
 import asyncio
 import os
+import tempfile
 import uuid
 from collections.abc import Iterator
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -17,6 +19,16 @@ TEST_DATABASE_NAME = "donseller_test"
 _local_database_url = make_url(dotenv_values(".env")["DATABASE_URL"])
 _test_database_url = _local_database_url.set(database=TEST_DATABASE_NAME)
 os.environ["DATABASE_URL"] = _test_database_url.render_as_string(hide_password=False)
+
+# Фото тестов — в своей временной папке, а не там, где фото разработчика.
+# Папка исчезнет вместе с процессом
+_media_directory = tempfile.TemporaryDirectory(
+    prefix="donseller-test-media-", ignore_cleanup_errors=True
+)
+MEDIA_DIR = Path(_media_directory.name)
+os.environ["FILE_STORAGE"] = "local"
+os.environ["MEDIA_URL"] = "/media"
+os.environ["LOCAL_MEDIA_DIR"] = str(MEDIA_DIR)
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -49,15 +61,21 @@ from app.modules.auth.subscribers import (  # noqa: E402
     send_password_changed_notice,
     send_password_reset_link,
 )
+from app.modules.seller_app.features.upload_photo.service import (  # noqa: E402
+    PHOTO_UPLOADS_PER_SELLER,
+)
 from app.modules.seller_app.subscribers import send_moderation_notice  # noqa: E402
 from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
 # Справочники (регионы, города, категории) заполняет миграция — их не очищаем
 APPLICATION_TABLES = (
     "moderation_decisions",
+    "product_photos",
     "products",
     "trade_point_categories",
+    "trade_point_photos",
     "trade_points",
+    "photos",
     "outbox_events",
     "password_change_requests",
     "password_reset_tokens",
@@ -74,6 +92,7 @@ RATE_LIMITERS = (
     LOGIN_ATTEMPTS_PER_IP,
     PASSWORD_RESET_REQUESTS_PER_IP,
     PASSWORD_RESET_EMAILS_PER_ADDRESS,
+    PHOTO_UPLOADS_PER_SELLER,
     REGISTRATION_ATTEMPTS_PER_IP,
 )
 # Подписчики, которые отправляют письма: в тестах отправка подменяется
@@ -263,10 +282,51 @@ def unique_slug() -> str:
     return f"tochka-test-{uuid.uuid4().hex[:8]}"
 
 
+# Записать фото в базу без загрузки: файлов у него нет, но формам и правилам
+# нужна только запись. Возвращает id
+def insert_photo(
+    uploaded_by: uuid.UUID | None,
+    photo_id: uuid.UUID | None = None,
+    width: int = 600,
+    height: int = 600,
+) -> str:
+    photo_id = photo_id or uuid.uuid4()
+    query(
+        "INSERT INTO photos (id, uploaded_by, width, height, unused_since)"
+        " VALUES (:id, :uploaded_by, :width, :height, now()) ON CONFLICT DO NOTHING",
+        id=photo_id,
+        uploaded_by=uploaded_by,
+        width=width,
+        height=height,
+    )
+    return str(photo_id)
+
+
+# Кто вошёл последним — это и есть продавец, который отправит форму
+def signed_in_user_id() -> uuid.UUID:
+    return query("SELECT user_id FROM user_sessions ORDER BY created_at DESC LIMIT 1")[0]["user_id"]
+
+
+# Постоянное фото вошедшего продавца: его id — id самого продавца. Форма
+# с ним — это форма без новых фото: правка других полей не уйдёт из-за фото
+# на повторную проверку
+def own_photo_id() -> str:
+    user_id = signed_in_user_id()
+    return insert_photo(uploaded_by=user_id, photo_id=user_id)
+
+
+# Новое фото вошедшего продавца
+def new_photo_id(width: int = 600, height: int = 600) -> str:
+    return insert_photo(uploaded_by=signed_in_user_id(), width=width, height=height)
+
+
 # Форма точки: магазин новых товаров в Донецке, направление «Сантехника»,
-# пн–сб 08:00–17:00, воскресенье выходной, продавец — ИП
+# пн–сб 08:00–17:00, воскресенье выходной, продавец — ИП, одно фото
+# без аватарки
 def trade_point_form(**overrides: object) -> dict[str, object]:
     form: dict[str, object] = {
+        "avatar_photo_id": "",
+        "photo_ids": [own_photo_id()],
         "name": "Сантехника у Сергея",
         "slug": unique_slug(),
         "condition": "new",
@@ -328,10 +388,11 @@ def seller_with_approved_trade_point(client: TestClient, email: str = "ivan@exam
     return trade_point_id
 
 
-# Форма товара: новый унитаз за 12 500 ₽ за штуку, в наличии,
+# Форма товара: новый унитаз за 12 500 ₽ за штуку, в наличии, одно фото,
 # без отметки маркировки
 def product_form(**overrides: object) -> dict[str, object]:
     form: dict[str, object] = {
+        "photo_ids": [own_photo_id()],
         "name": "Унитаз-компакт Cersanit Parva",
         "condition": "new",
         "category_id": category_id(),

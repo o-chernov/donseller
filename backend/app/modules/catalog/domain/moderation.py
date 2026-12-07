@@ -57,8 +57,7 @@ class Moderator:
 
 
 # Причина отказа. Названия и подсказки для людей — в шаблоне
-# catalog/templates/rejection_reasons.html. Список меняется выпуском:
-# «Некачественное фото» добавится вместе с фото
+# catalog/templates/rejection_reasons.html. Список меняется выпуском
 class RejectionReason(StrEnum):
     # Точка торгует тем, за чем не едут посмотреть лично: например,
     # канцелярской мелочью, которую удобнее купить на маркетплейсе
@@ -68,30 +67,31 @@ class RejectionReason(StrEnum):
     UNCLEAR_TEXT = "unclear_text"
     CONTACTS_IN_TEXT = "contacts_in_text"
     OFFENSIVE_TEXT = "offensive_text"
+    POOR_PHOTO = "poor_photo"
+    PHOTO_MISMATCH = "photo_mismatch"
+    CONTACTS_ON_PHOTO = "contacts_on_photo"
+    SOMEONE_ELSES_PHOTO = "someone_elses_photo"
     OTHER = "other"
 
 
-# Причины для каждого вида записи — в порядке списка выбора. «Не по профилю» —
-# только у точки: профиль — про то, кто продаёт, а мелочь в подходящем
-# магазине допустима
+# Причины, которые подходят и точке, и товару, — в порядке списка выбора
+_COMMON_REJECTION_REASONS = (
+    RejectionReason.PROHIBITED_GOODS,
+    RejectionReason.MISLEADING_INFO,
+    RejectionReason.UNCLEAR_TEXT,
+    RejectionReason.CONTACTS_IN_TEXT,
+    RejectionReason.OFFENSIVE_TEXT,
+    RejectionReason.POOR_PHOTO,
+    RejectionReason.PHOTO_MISMATCH,
+    RejectionReason.CONTACTS_ON_PHOTO,
+    RejectionReason.SOMEONE_ELSES_PHOTO,
+    RejectionReason.OTHER,
+)
+# Причины для каждого вида записи. «Не по профилю» — только у точки:
+# профиль — про то, кто продаёт, а мелочь в подходящем магазине допустима
 REJECTION_REASONS: dict[ModeratedItemKind, tuple[RejectionReason, ...]] = {
-    ModeratedItemKind.TRADE_POINT: (
-        RejectionReason.NOT_IN_PROFILE,
-        RejectionReason.PROHIBITED_GOODS,
-        RejectionReason.MISLEADING_INFO,
-        RejectionReason.UNCLEAR_TEXT,
-        RejectionReason.CONTACTS_IN_TEXT,
-        RejectionReason.OFFENSIVE_TEXT,
-        RejectionReason.OTHER,
-    ),
-    ModeratedItemKind.PRODUCT: (
-        RejectionReason.PROHIBITED_GOODS,
-        RejectionReason.MISLEADING_INFO,
-        RejectionReason.UNCLEAR_TEXT,
-        RejectionReason.CONTACTS_IN_TEXT,
-        RejectionReason.OFFENSIVE_TEXT,
-        RejectionReason.OTHER,
-    ),
+    ModeratedItemKind.TRADE_POINT: (RejectionReason.NOT_IN_PROFILE, *_COMMON_REJECTION_REASONS),
+    ModeratedItemKind.PRODUCT: _COMMON_REJECTION_REASONS,
 }
 
 # Комментарий проверяющего к отказу — не длиннее 500 символов
@@ -111,30 +111,69 @@ class Moderated(Protocol):
     moderation_requested_at: datetime
 
 
-# Запись для решения: вид, сама запись, продавец и проверяемый текст — его
-# копия уходит в журнал. Собирают trade_point.py и product.py
+# Что проверяют у записи: тексты, id фото и id аватарки. Значения — в том
+# виде, в каком их копия уходит в журнал решений (JSON)
+type ModeratedContent = dict[str, str | list[str] | None]
+
+# Под этими ключами — id фото, под остальными — текст. Ключи записаны
+# в журнале решений: переименовать их нельзя
+PHOTOS_CONTENT_KEY = "photos"
+AVATAR_CONTENT_KEY = "avatar"
+
+
+# Запись для решения: вид, сама запись, продавец и проверяемое — его копия
+# уходит в журнал. Собирают trade_point.py и product.py
 @dataclass(frozen=True)
 class ModerationSubject:
     kind: ModeratedItemKind
     item_id: uuid.UUID
     item: Moderated
     seller_id: uuid.UUID
-    content: dict[str, str | None]
+    content: ModeratedContent
 
 
-# Отправить на проверку — при создании и после правки текста. Одна функция
-# на все пути. Записи «на проверке» по времени отправки — очередь проверки,
-# а само время — метка версии: решение по старой версии не применится
-# к новой. Транзакцию закрывает вызвавший сервис
+# Отправить на проверку — при создании и после правки проверяемого. Одна
+# функция на все пути. Записи «на проверке» по времени отправки — очередь
+# проверки, а само время — метка версии: решение по старой версии
+# не применится к новой. Транзакцию закрывает вызвавший сервис
 def send_to_moderation(item: Moderated, now: datetime) -> None:
     item.moderation_status = ModerationStatus.PENDING
     item.moderation_requested_at = now
 
 
-# Нужна ли проверка после правки: изменился проверяемый текст или запись была
-# отклонена — сохранение отклонённой записи и есть повторная отправка
-def needs_moderation_after_edit(item: Moderated, text_changed: bool) -> bool:
-    return text_changed or item.moderation_status == ModerationStatus.REJECTED
+def _texts(content: ModeratedContent) -> ModeratedContent:
+    return {
+        key: value
+        for key, value in content.items()
+        if key not in (PHOTOS_CONTENT_KEY, AVATAR_CONTENT_KEY)
+    }
+
+
+def _photo_ids(content: ModeratedContent) -> frozenset[str]:
+    avatar_id = content.get(AVATAR_CONTENT_KEY)
+    return frozenset([*(content.get(PHOTOS_CONTENT_KEY) or ()), *([avatar_id] if avatar_id else ())])
+
+
+# Фото и аватарка, которых не было в прежней версии, — только их и нужно
+# смотреть. По этой функции правка решает, нужна ли проверка, «Проверка»
+# ставит метку «Новое», а ИИ потом выберет, что отправить на разбор
+def find_new_photo_ids(before: ModeratedContent, after: ModeratedContent) -> frozenset[str]:
+    return _photo_ids(after) - _photo_ids(before)
+
+
+# Нужна ли проверка после правки. before и after — проверяемое до и после неё.
+# - Отклонённая запись: сохранение и есть повторная отправка.
+# - Запись на проверке: любое изменение — новая версия. Иначе продавец убрал
+#   бы фото с телефоном, а проверяющий отклонил бы запись за него: в журнале
+#   остался бы отказ без самого фото.
+# - Одобренная: новый текст или новое фото. Убрать проверенное фото,
+#   переставить или сменить главное можно без проверки
+def needs_moderation_after_edit(
+    item: Moderated, before: ModeratedContent, after: ModeratedContent
+) -> bool:
+    if item.moderation_status == ModerationStatus.APPROVED:
+        return _texts(after) != _texts(before) or bool(find_new_photo_ids(before, after))
+    return item.moderation_status == ModerationStatus.REJECTED or after != before
 
 
 def is_approved(item: Moderated) -> bool:
@@ -171,7 +210,7 @@ def parse_rejection(kind: ModeratedItemKind, raw_reason: str, raw_comment: str) 
 
 
 # Применяется ли решение. Оно — о версии, которую видел проверяющий: если
-# продавец с тех пор поправил текст, время отправки другое и решение
+# продавец с тех пор поправил текст или фото, время отправки другое и решение
 # не применяется — одобрить невиденное нельзя. Повтор того же решения
 # (двойной клик) ничего не меняет. Решают только запись «на проверке».
 # Менять принятое решение позже разрешит условие здесь — в одном месте

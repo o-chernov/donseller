@@ -30,6 +30,7 @@ from app.modules.catalog.domain.product import (
     find_point_product,
     parse_availability,
     parse_visibility,
+    product_photos,
     set_availability,
     set_visibility,
 )
@@ -43,6 +44,7 @@ from app.modules.catalog.domain.trade_point import (
     find_first_trade_point_id,
     find_seller_trade_point,
 )
+from app.modules.photos.domain.photo import PhotoView, photo_view
 from app.modules.tariffs.domain.tariff import find_seller_tariff
 
 # «Моя точка»: шапка точки, фильтр и товары, быстрые действия в строке товара
@@ -127,6 +129,10 @@ def parse_filters(
 @dataclass(frozen=True)
 class TradePointCard:
     id: uuid.UUID
+    # Нет аватарки — шаблон рисует круг с первой буквой названия
+    avatar: PhotoView | None
+    # По порядку, первое — главное
+    photos: tuple[PhotoView, ...]
     name: str
     slug: str
     # Направления — названия категорий в порядке списка
@@ -152,6 +158,8 @@ class TradePointCard:
 @dataclass(frozen=True)
 class ProductRow:
     id: uuid.UUID
+    # По порядку, первое — главное; пусто только у старых товаров
+    photos: tuple[PhotoView, ...]
     name: str
     category_name: str
     brand: str | None
@@ -200,7 +208,7 @@ async def load_trade_point_page(
     filters: ProductFilters,
 ) -> TradePointPage:
     trade_point = await find_seller_trade_point(
-        session, seller_id, trade_point_id, with_categories=True
+        session, seller_id, trade_point_id, with_details=True
     )
     categories = await list_category_options(session)
     category_names = {category.id: category.name for category in categories}
@@ -224,7 +232,9 @@ async def load_trade_point_page(
         statement = statement.where(Product.is_hidden == (filters.visibility == Visibility.HIDDEN))
     products = list(
         await session.scalars(
-            statement.order_by(Product.created_at.desc(), Product.id.desc()).limit(filters.shown + 1)
+            statement.options(product_photos())
+            .order_by(Product.created_at.desc(), Product.id.desc())
+            .limit(filters.shown + 1)
         )
     )
     shown_products = products[: filters.shown]
@@ -257,6 +267,8 @@ async def load_trade_point_page(
     return TradePointPage(
         trade_point=TradePointCard(
             id=trade_point.id,
+            avatar=photo_view(trade_point.avatar) if trade_point.avatar is not None else None,
+            photos=tuple(photo_view(link.photo) for link in trade_point.photo_links),
             name=trade_point.name,
             slug=trade_point.slug,
             category_names=tuple(category.name for category in trade_point.categories),
@@ -280,6 +292,7 @@ async def load_trade_point_page(
         products=tuple(
             ProductRow(
                 id=product.id,
+                photos=tuple(photo_view(link.photo) for link in product.photo_links),
                 name=product.name,
                 category_name=category_names.get(product.category_id, ""),
                 brand=product.brand,
@@ -304,7 +317,7 @@ async def load_trade_point_page(
 
 
 # Быстрые действия ставят переданное значение, а не «переключают»: двойной
-# клик ничего не ломает. Проверка не нужна — текст товара не меняется
+# клик ничего не ломает. Проверка не нужна — текст и фото не меняются
 
 
 async def change_availability(

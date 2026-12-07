@@ -18,6 +18,8 @@ from conftest import (
     log_in,
     log_out,
     make_admin,
+    new_photo_id,
+    own_photo_id,
     parse_page,
     product_form,
     product_id_from,
@@ -372,6 +374,9 @@ def test_admin_approves_trade_point(client: TestClient) -> None:
         "categories": "Сантехника",
         "legal_status": "individual_entrepreneur",
         "inn": TEST_INN_12_DIGITS,
+        # Постоянное фото продавца из conftest: его id — id самого продавца
+        "photos": [str(seller_id)],
+        "avatar": None,
     }
     assert _catalog_events() == [
         {"name": "catalog.trade_point_approved", "payload": {"decision_id": str(decision["id"])}}
@@ -609,6 +614,173 @@ def test_wrong_id_in_address_is_not_found(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert "Точка не найдена" in response.text
+
+
+# Фото
+
+
+def _edit_product(client: TestClient, trade_point_id: str, product_id: str, **overrides: object):
+    form = product_form(**overrides)
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+    return client.post(
+        f"/account/points/{trade_point_id}/products/{product_id}/edit",
+        data=form,
+        follow_redirects=False,
+    )
+
+
+# Фото на странице «Проверки»: {id фото: есть ли метка «Новое»}, по порядку
+def _photos_to_check(html: str) -> dict[str, bool]:
+    links = re.findall(
+        r'<a class="moderation-photos__[^"]+" href="/media/photos/([^/]+)/large.webp".*?</a>',
+        html,
+        re.DOTALL,
+    )
+    blocks = re.findall(
+        r'<a class="moderation-photos__[^"]+" href="/media/photos/.*?</a>', html, re.DOTALL
+    )
+    return {
+        photo_id: "moderation-photos__new" in block
+        for photo_id, block in zip(links, blocks, strict=True)
+    }
+
+
+def test_admin_sees_photos_and_avatar(client: TestClient) -> None:
+    register(client)
+    confirm_email()
+    avatar_id, photo_ids = new_photo_id(512, 512), [new_photo_id(), new_photo_id()]
+    create_trade_point(client, photo_ids=photo_ids, avatar_photo_id=avatar_id)
+    _admin_signs_in(client)
+
+    html = client.get(TRADE_POINT_QUEUE).text
+
+    # Первая проверка: новое всё, поэтому меток нет
+    assert _photos_to_check(html) == {photo_id: False for photo_id in (avatar_id, *photo_ids)}
+    assert "<span>Аватарка</span>" in html
+    assert any(src and src.endswith("/static/js/photo-viewer.js") for src in parse_page(html).scripts)
+
+
+def test_new_photos_are_marked_after_previous_check(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    kept, removed = new_photo_id(), new_photo_id()
+    product_id = product_id_from(add_product(client, trade_point_id, photo_ids=[kept, removed]))
+    _admin_signs_in(client)
+    _approve_product(client, product_id)
+    _seller_signs_in(client)
+    added = new_photo_id()
+
+    _edit_product(client, trade_point_id, product_id, photo_ids=[added, kept])
+
+    _admin_signs_in(client)
+    html = client.get(PRODUCT_QUEUE).text
+    assert _photos_to_check(html) == {added: True, kept: False}
+    assert "Изменилось: фото." in html
+
+
+def test_new_avatar_is_marked(client: TestClient) -> None:
+    trade_point_id = _seller_with_pending_trade_point(client)
+    _admin_signs_in(client)
+    _approve_trade_point(client, trade_point_id)
+    _seller_signs_in(client)
+    avatar_id = new_photo_id(512, 512)
+    form = trade_point_form(slug=trade_point_slug(trade_point_id), avatar_photo_id=avatar_id)
+    form["csrf_token"] = csrf_token_from(client, "/account/settings")
+
+    client.post(f"/account/points/{trade_point_id}/edit", data=form)
+
+    photo_id = own_photo_id()
+    _admin_signs_in(client)
+    html = client.get(TRADE_POINT_QUEUE).text
+    assert _photos_to_check(html) == {avatar_id: True, photo_id: False}
+    assert "Изменилось: аватарка." in html
+
+
+# Решения, принятые до появления фото: сравнивать не с чем — ни меток,
+# ни «изменилось: фото»
+def test_decisions_made_before_photos_do_not_mark_anything(client: TestClient) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id)
+    query("UPDATE moderation_decisions SET checked_content = checked_content - 'photos'")
+    _seller_signs_in(client)
+
+    _edit_product(client, trade_point_id, product_id)
+
+    _admin_signs_in(client)
+    html = client.get(PRODUCT_QUEUE).text
+    assert set(_photos_to_check(html).values()) == {False}
+    assert "Текст и фото не изменились." in html
+
+
+# Продавец убрал фото с телефоном, пока админ его отклонял: в журнале не должно
+# появиться отказа без самого фото
+def test_decision_about_removed_photo_is_not_applied(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    with_phone = new_photo_id()
+    product_id = product_id_from(
+        add_product(client, trade_point_id, photo_ids=[own_photo_id(), with_phone])
+    )
+    seen_requested_at = _requested_at("products", product_id)
+    _edit_product(client, trade_point_id, product_id)
+    _admin_signs_in(client)
+
+    response = _decide(
+        client,
+        f"/account/moderation/products/{product_id}/reject",
+        seen_requested_at,
+        reason="contacts_on_photo",
+        comment="",
+    )
+
+    assert response.status_code == 409
+    assert query("SELECT id FROM moderation_decisions") == []
+    assert with_phone not in _photos_to_check(response.text)
+
+
+def test_photo_reorder_does_not_block_decision(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    first, second = new_photo_id(), new_photo_id()
+    product_id = product_id_from(add_product(client, trade_point_id, photo_ids=[first, second]))
+    seen_requested_at = _requested_at("products", product_id)
+    _edit_product(client, trade_point_id, product_id, photo_ids=[second, first])
+    _admin_signs_in(client)
+
+    response = _approve_product(client, product_id, requested_at=seen_requested_at)
+
+    assert response.status_code == 303
+    [decision] = query("SELECT checked_content FROM moderation_decisions")
+    assert decision["checked_content"]["photos"] == sorted([first, second])
+
+
+# Причины про фото: у админа в списке, у продавца — с подсказкой, что сделать
+@pytest.mark.parametrize(
+    ("reason", "name", "hint"),
+    [
+        ("poor_photo", "Некачественное фото", "Снимите при дневном свете"),
+        ("photo_mismatch", "Фото не соответствует", "Поставьте фото того, что продаёте"),
+        ("contacts_on_photo", "Контакты или реклама на фото", "Уберите фото с телефоном"),
+        ("someone_elses_photo", "Чужое фото", "Снимите сами"),
+    ],
+)
+def test_photo_rejection_reasons(
+    client: TestClient, sent_letters: list[Letter], reason: str, name: str, hint: str
+) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    assert f'<option value="{reason}">{name}</option>' in client.get(PRODUCT_QUEUE).text
+    assert f'<option value="{reason}">{name}</option>' not in client.get(TRADE_POINT_QUEUE).text
+
+    _reject_product(client, product_id, reason=reason)
+
+    _seller_signs_in(client)
+    page = client.get(f"/account/points/{trade_point_id}").text
+    assert f"Не прошёл проверку: {name}" in page
+    assert hint in page
+    deliver_outbox_events()
+    [letter] = _letters_with_subject(sent_letters, "Товар на Donseller не прошёл проверку")
+    assert f"Причина: {name}." in letter.text
+    assert hint in letter.text
+    assert hint in letter.html
 
 
 # Журнал

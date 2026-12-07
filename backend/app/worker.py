@@ -1,8 +1,10 @@
 import asyncio
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 from celery import Celery
+from celery.schedules import crontab
 
 from app.core.outbox import relay_outbox_events
 from app.core.settings import settings
@@ -14,6 +16,10 @@ from app.modules.auth.subscribers.send_password_changed_notice import (
 )
 from app.modules.auth.subscribers.send_password_reset_link import send_password_reset_link
 from app.modules.catalog.domain.events import CatalogEvent
+from app.modules.catalog.domain.product_photo import ProductPhoto
+from app.modules.catalog.domain.trade_point import TradePoint
+from app.modules.catalog.domain.trade_point_photo import TradePointPhoto
+from app.modules.photos.features.delete_unused_photos.service import delete_unused_photos
 from app.modules.seller_app.subscribers.send_moderation_notice import send_moderation_notice
 
 # Точка сборки фоновых задач: Celery, кто на какое событие реагирует,
@@ -53,6 +59,11 @@ EVENT_SUBSCRIBERS = {
     CatalogEvent.PRODUCT_REJECTED: [send_moderation_notice],
 }
 
+# Где используются фото. Уборка стирает фото, на которое не ссылается ни одна
+# из этих колонок: появится новая (фото в отзыве) — добавить её сюда.
+# Список сверяет с базой tests/test_photo_cleanup.py
+PHOTO_USAGES = (ProductPhoto.photo_id, TradePointPhoto.photo_id, TradePoint.avatar_photo_id)
+
 # Отметка о живом воркере для healthcheck в compose: ретранслятор обновляет её
 # после каждого успешного прохода. Лежит во временной папке — в контейнере
 # это /tmp в памяти
@@ -66,11 +77,21 @@ def relay_outbox() -> None:
     WORKER_ALIVE_FILE.touch()
 
 
+# Стереть фото, которые никому не нужны
+@celery_app.task(name="photos.delete_unused")
+def clean_up_photos() -> None:
+    asyncio.run(delete_unused_photos(PHOTO_USAGES, datetime.now(UTC)))
+
+
 # Ретранслятор — каждые 5 секунд. Запуск живёт 30 секунд: expires — воркер
 # выбросит устаревший запуск, expiration — RabbitMQ сам удалит его из очереди,
 # даже если воркер лежит. Так запуски не копятся, пока воркер не работает
 OUTBOX_RELAY_INTERVAL_SECONDS = 5
 OUTBOX_RELAY_LIFETIME_SECONDS = 30
+# Уборка фото — раз в час, в 17 минут. Время по часам, а не «через час
+# после запуска»: после каждого выпуска расписание начинается заново
+PHOTO_CLEANUP_MINUTE = 17
+PHOTO_CLEANUP_LIFETIME_SECONDS = 10 * 60
 celery_app.conf.beat_schedule = {
     "relay-outbox": {
         "task": "outbox.relay",
@@ -78,6 +99,14 @@ celery_app.conf.beat_schedule = {
         "options": {
             "expires": OUTBOX_RELAY_LIFETIME_SECONDS,
             "expiration": OUTBOX_RELAY_LIFETIME_SECONDS,
+        },
+    },
+    "delete-unused-photos": {
+        "task": "photos.delete_unused",
+        "schedule": crontab(minute=PHOTO_CLEANUP_MINUTE),
+        "options": {
+            "expires": PHOTO_CLEANUP_LIFETIME_SECONDS,
+            "expiration": PHOTO_CLEANUP_LIFETIME_SECONDS,
         },
     },
 }

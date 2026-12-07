@@ -15,6 +15,8 @@
   <script src="{{ url_for('static', path='js/choice-limit.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/photo-uploader.js') }}" type="module"></script>
+  <script src="{{ url_for('static', path='js/avatar-uploader.js') }}" type="module"></script>
 {% endblock %}
 
 {% block section %}
@@ -34,7 +36,7 @@
   {% else %}
     <div class="panel">
       {{ trade_point_form(
-        "/account/points/new", values, cities, categories, choices, csrf_token, form_errors, field_errors,
+        "/account/points/new", values, avatar_field, photo_field, cities, categories, choices, csrf_token, form_errors, field_errors,
         "Отправить на проверку",
         "Точку проверит модератор. После одобрения можно добавлять товары.",
         "/account/points",

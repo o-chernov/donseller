@@ -209,6 +209,30 @@ def test_availability_and_visibility_change_without_moderation(client: TestClien
     assert _product(product_id)["is_hidden"] is False
 
 
+# Скрытый товар в очередь проверки не попадает — значок об этом и говорит.
+# Показали покупателям — снова «На проверке»
+def test_hidden_product_shows_paused_moderation(client: TestClient) -> None:
+    trade_point_id = seller_with_approved_trade_point(client)
+    product_id = product_id_from(add_product(client, trade_point_id))
+
+    _quick_action(client, trade_point_id, product_id, "visibility", "hidden")
+    hidden = client.get(f"/account/points/{trade_point_id}").text
+    _quick_action(client, trade_point_id, product_id, "visibility", "shown")
+    shown = client.get(f"/account/points/{trade_point_id}").text
+    _set_product_status(product_id, "approved")
+    _quick_action(client, trade_point_id, product_id, "visibility", "hidden")
+    approved = client.get(f"/account/points/{trade_point_id}").text
+
+    assert 'status-badge--paused">Проверка на паузе</span>' in hidden
+    assert "Скрытые товары не проверяем" in hidden
+    assert 'status-badge--pending">На проверке</span>' not in hidden
+    assert 'status-badge--pending">На проверке</span>' in shown
+    assert "Проверка на паузе" not in shown
+    # Одобренному скрытому проверка не нужна
+    assert 'status-badge--approved">Одобрен</span>' in approved
+    assert "Проверка на паузе" not in approved
+
+
 def test_wrong_quick_action_value_is_explained(client: TestClient) -> None:
     trade_point_id = seller_with_approved_trade_point(client)
     product_id = product_id_from(add_product(client, trade_point_id))

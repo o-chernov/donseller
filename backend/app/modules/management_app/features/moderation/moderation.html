@@ -3,15 +3,44 @@
 {% from "site/templates/messages.html" import error_text %}
 {% from "catalog/templates/catalog_names.html" import trade_point_kind_name, price_with_unit, legal_status_name %}
 {% from "catalog/templates/rejection_reasons.html" import rejection_reason_name %}
+{% from "photos/templates/photo_gallery.html" import photo_alt, photo_link %}
 {% set page_title = "Проверка" %}
 
 {# Раздел админа «Проверка»: точки и товары, которые ждут решения, старые
    первыми. Вкладки — обычные ссылки. Одобрить — только из окна
    подтверждения: случайное нажатие ничего не одобрит. Отклонить — окно
    с причиной и комментарием. Окна — HTML-атрибут popover, без JavaScript.
-   В формах решения — время отправки записи на проверку: решение применится,
-   только если продавец с тех пор не менял текст. queue — очередь из
-   сервиса, tab — вкладка: trade_point или product #}
+   Фото открываются на весь экран (photo-viewer.js): там их можно увеличить
+   и разглядеть телефон или водяной знак. В формах решения — время отправки
+   записи на проверку: решение применится, только если продавец с тех пор
+   не менял текст и фото. queue — очередь из сервиса, tab — вкладка:
+   trade_point или product #}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/photo-viewer.js') }}" type="module"></script>
+{% endblock %}
+
+{# Метка «Новое»: этого фото не было, когда запись проверяли в прошлый раз #}
+{% macro new_photo_mark(photo) -%}
+  {%- if photo.is_new %}<span class="moderation-photos__new">Новое</span>{% endif -%}
+{%- endmacro %}
+
+{# Фото записи. Аватарка — отдельно и круглая: так её увидят покупатели #}
+{% macro photos_to_check(item, avatar) -%}
+  {%- if item.photos or avatar %}
+    <div class="moderation-photos" data-photo-gallery>
+      {% if avatar %}
+        <div class="moderation-photos__avatar">
+          {% call photo_link(avatar.view, avatar.view.small_url, "Аватарка «" ~ item.name ~ "»", "moderation-photos__avatar-link") %}{{ new_photo_mark(avatar) }}{% endcall %}
+          <span>Аватарка</span>
+        </div>
+      {% endif %}
+      {% for photo in item.photos %}
+        {% call photo_link(photo.view, photo.view.medium_url, photo_alt(item.name, loop.index), "moderation-photos__photo") %}{{ new_photo_mark(photo) }}{% endcall %}
+      {% endfor %}
+    </div>
+  {%- endif %}
+{%- endmacro %}
 
 {# Поле проверяемого текста. Пустое не показываем #}
 {% macro text_field(label, value) -%}
@@ -47,10 +76,14 @@
     бренд
   {%- elif field == "origin" -%}
     страна-изготовитель
+  {%- elif field == "photos" -%}
+    фото
+  {%- elif field == "avatar" -%}
+    аватарка
   {%- endif -%}
 {%- endmacro %}
 
-{# Прошлая проверка: решение, причина и что изменилось в тексте с тех пор #}
+{# Прошлая проверка: решение, причина и что изменилось с тех пор #}
 {% macro previous_check_line(check, tab) -%}
   {%- if check %}
     <p class="moderation-card__previous">
@@ -63,7 +96,7 @@
       {% if check.changed_fields -%}
         Изменилось: {% for field in check.changed_fields %}{{ content_field_name(field) }}{% if not loop.last %}, {% endif %}{% endfor %}.
       {%- else -%}
-        Текст не изменился.
+        Текст и фото не изменились.
       {%- endif %}
     </p>
   {%- endif %}
@@ -157,6 +190,7 @@
           </div>
           {% if tab == "trade_point" %}
             <p class="moderation-card__meta">{{ trade_point_kind_name(item.kind) }} · {{ item.city_name }} · {{ item.seller_email }}</p>
+            {{ photos_to_check(item, item.avatar) }}
             <dl class="moderation-card__fields">
               {{ text_field("Ссылка", "donseller.ru/" ~ item.slug) }}
               {{ text_field("Направления", item.category_names | join(", ")) }}
@@ -173,6 +207,7 @@
           {% else %}
             <p class="moderation-card__meta">{{ item.category_name }} · {{ price_with_unit(item.price, item.price_unit) }}</p>
             <p class="moderation-card__meta">Точка «{{ item.trade_point_name }}» · {{ trade_point_kind_name(item.trade_point_kind) }} · {{ item.city_name }} · {{ item.seller_email }}</p>
+            {{ photos_to_check(item, none) }}
             <dl class="moderation-card__fields">
               {{ text_field("Направления точки", item.trade_point_category_names | join(", ")) }}
               {{ text_field("Бренд", item.brand) }}

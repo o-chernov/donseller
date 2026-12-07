@@ -1143,7 +1143,7 @@ a:hover {
   background: var(--color-warning);
 }
 
-/* Статусы проверки и «Скрыт» */
+/* Статусы проверки и «Скрыт». «Проверка на паузе» — у скрытого товара */
 .status-badge--pending {
   background: var(--color-warning-background);
   color: var(--color-warning);
@@ -1159,9 +1159,16 @@ a:hover {
   color: var(--color-error);
 }
 
+.status-badge--paused,
 .status-badge--hidden {
   background: var(--color-neutral-soft);
   color: var(--color-text-secondary);
+}
+
+/* На сером фоне скрытого товара серые значки не видны */
+.product-row--hidden .status-badge--paused,
+.product-row--hidden .status-badge--hidden {
+  background: var(--color-line);
 }
 
 /* Шапка точки */
@@ -1174,15 +1181,67 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 12px;
 }
 
 .trade-point-card__name {
+  flex: 1 1 160px;
+  min-width: 0;
   font-size: 22px;
   font-weight: 800;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+/* Аватарка точки: картинка или круг с первой буквой. Белая буква
+   на оранжевом — 4,9:1 */
+.trade-point-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+img.trade-point-avatar {
+  background: var(--color-neutral-soft);
+  object-fit: cover;
+}
+
+.trade-point-avatar--large {
+  width: 88px;
+  height: 88px;
+  font-size: 36px;
+}
+
+/* Фото точки в шапке — ряд миниатюр */
+.photo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-strip__photo {
+  display: block;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.photo-strip__photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .trade-point-card__line {
@@ -1319,7 +1378,9 @@ a:hover {
   font-weight: 600;
 }
 
-/* Список товаров: строка — карточка; действия под названием */
+/* Список товаров: строка — карточка. На телефоне справа от фото цена
+   и название друг под другом, на широком экране цена — у правого края.
+   Действия — под ними на всю ширину */
 .product-list {
   display: grid;
   gap: 8px;
@@ -1331,10 +1392,12 @@ a:hover {
 .product-row {
   display: grid;
   grid-template-areas:
-    "main price"
+    "photo price"
+    "photo main"
     "footer footer";
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
   padding: 14px 16px;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
@@ -1343,6 +1406,52 @@ a:hover {
 
 .product-row--hidden {
   background: var(--color-neutral-soft);
+}
+
+/* Миниатюра товара: главное фото, в углу — сколько их всего */
+.product-row__photo {
+  grid-area: photo;
+  align-self: start;
+}
+
+.product-thumbnail {
+  position: relative;
+  display: block;
+  width: 80px;
+  height: 80px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.product-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.product-thumbnail--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--color-field-border);
+  color: var(--color-text-hint);
+}
+
+.product-thumbnail__count {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(28 25 23 / 75%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
 }
 
 .product-row__main {
@@ -1386,12 +1495,16 @@ a:hover {
   font-size: 13px;
 }
 
-/* Цена — у правого края: колонку под ней делит строка действий */
 .product-row__price {
   grid-area: price;
   font-weight: 700;
-  text-align: right;
-  white-space: nowrap;
+}
+
+/* Пояснение к значку: почему проверка на паузе */
+.product-row__note {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
 }
 
 /* Значки слева, действия справа; на узком экране действия переходят
@@ -1402,6 +1515,7 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  margin-top: 4px;
   grid-area: footer;
 }
 
@@ -1749,6 +1863,437 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   cursor: not-allowed;
 }
 
+/* Поле «Фото»: подпись и счётчик, подсказка, плитки. Кнопки плиток
+   и добавления видны, когда скрипт готов (data-ready): без него они
+   ничего не делают. data-full — больше фото добавить нельзя */
+.photo-field {
+  display: grid;
+  gap: 8px;
+}
+
+.photo-field__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.photo-field__counter {
+  flex: none;
+  color: var(--color-text-hint);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  border-radius: var(--radius-control);
+  list-style: none;
+}
+
+/* Файлы с компьютера можно отпускать */
+.photo-field[data-drop-target] .photo-grid {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 6px;
+}
+
+/* Плитка: картинка целиком заполняет квадрат, под ней — подпись. Плитку
+   тянут, поэтому текст и картинка на ней не выделяются */
+.photo-tile {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  border-radius: var(--radius-control);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.photo-field[data-ready] .photo-tile {
+  cursor: grab;
+}
+
+.photo-tile__picture {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+/* Главное фото — в рамке */
+.photo-tile:first-child .photo-tile__picture {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.photo-tile__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-tile__image[hidden] {
+  display: none;
+}
+
+/* Нажимается угол плитки целиком, а видно только кружок: он не закрывает
+   фото */
+.photo-tile__remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: none;
+  align-items: flex-start;
+  justify-content: flex-end;
+  width: 36px;
+  height: 36px;
+  padding: 5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.photo-field[data-ready] .photo-tile__remove {
+  display: flex;
+}
+
+.photo-tile__remove .icon {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgb(28 25 23 / 70%);
+}
+
+.photo-tile__remove:hover .icon {
+  background: var(--color-error);
+}
+
+/* Под картинкой — одно из четырёх: «Главное», «Сделать главным», ход
+   загрузки или «Повторить». Две строки — чтобы плитки были одной высоты */
+.photo-tile__caption {
+  min-height: 34px;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: center;
+}
+
+.photo-tile__main,
+.photo-tile__make-main,
+.photo-tile__status,
+.photo-tile__retry {
+  display: none;
+}
+
+.photo-tile__main {
+  color: var(--color-accent-hover);
+  font-weight: 700;
+}
+
+.photo-tile__status {
+  color: var(--color-text-secondary);
+}
+
+.photo-tile:first-child:not([data-state]) .photo-tile__main,
+.photo-field[data-ready] .photo-tile:not(:first-child):not([data-state]) .photo-tile__make-main,
+.photo-tile[data-state="loading"] .photo-tile__status,
+.photo-tile[data-state="failed"] .photo-tile__retry {
+  display: inline;
+}
+
+.photo-tile[data-state] .photo-tile__image {
+  opacity: 0.5;
+}
+
+/* Ход загрузки: сколько отправлено, говорит скрипт (--progress) */
+.photo-tile__progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: none;
+  height: 6px;
+  background: rgb(255 255 255 / 80%);
+}
+
+.photo-tile__progress::before {
+  content: "";
+  display: block;
+  width: var(--progress, 0%);
+  height: 100%;
+  background: var(--color-accent);
+  transition: width 0.2s;
+}
+
+.photo-tile[data-state="loading"] .photo-tile__progress {
+  display: block;
+}
+
+.photo-tile[data-state="failed"] .photo-tile__picture {
+  box-shadow: 0 0 0 2px var(--color-error);
+}
+
+/* Плитку тянут: сама приподнята, место под неё бледное */
+.photo-tile.is-grabbed .photo-tile__picture {
+  box-shadow: 0 6px 18px rgb(28 25 23 / 25%);
+}
+
+.photo-tile.is-drop-place {
+  opacity: 0.4;
+}
+
+/* Добавить фото. Пока фото нет — крупно, на всю ширину поля */
+.photo-add,
+.photo-limit {
+  display: none;
+  aspect-ratio: 1;
+  align-self: start;
+}
+
+.photo-field[data-ready]:not([data-full]) .photo-add,
+.photo-field[data-full] .photo-limit {
+  display: grid;
+  gap: 6px;
+}
+
+.photo-add:first-child {
+  grid-column: 1 / -1;
+  aspect-ratio: auto;
+  min-height: 120px;
+}
+
+.photo-add__option,
+.photo-limit__button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px dashed var(--color-field-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.photo-add__option:hover,
+.photo-limit__button:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.photo-add__option:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.photo-limit__button {
+  color: var(--color-text-secondary);
+}
+
+.photo-add:first-child .photo-add__option {
+  gap: 8px;
+  font-size: 15px;
+}
+
+/* «или перетащите сюда» — внутри большой кнопки, поэтому нажатие проходит
+   сквозь текст */
+.photo-add__drop-hint {
+  display: none;
+  color: var(--color-text-hint);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.photo-add:first-child .photo-add__drop-hint {
+  display: block;
+  align-self: end;
+  grid-area: 1 / 1;
+  padding-bottom: 14px;
+  text-align: center;
+}
+
+.photo-add:first-child .photo-add__option {
+  grid-area: 1 / 1;
+  padding-bottom: 28px;
+}
+
+.photo-add__option--camera,
+.photo-add__phone-text {
+  display: none;
+}
+
+/* Телефон и планшет: снять или взять из галереи — две кнопки. Перетаскивать
+   файлы там неоткуда */
+@media (pointer: coarse) {
+  .photo-add__option--camera {
+    display: flex;
+  }
+
+  .photo-add__phone-text {
+    display: inline;
+  }
+
+  .photo-add__computer-text,
+  .photo-add:first-child .photo-add__drop-hint {
+    display: none;
+  }
+
+  .photo-add__option .icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .photo-field[data-ready]:not([data-full]) .photo-add:first-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .photo-add:first-child .photo-add__option {
+    grid-area: auto;
+    padding-bottom: 4px;
+  }
+
+  .photo-add:first-child .photo-add__option .icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .photo-tile__remove {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.photo-field__errors {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.photo-field__errors:empty {
+  display: none;
+}
+
+/* «Догружаем фото — форма отправится сама» */
+.form__waiting {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Аватарка в форме точки: круг слева, подпись и кнопки справа. Что выбрано,
+   говорит data-chosen, а что скрипт готов — data-ready, как у поля «Фото» */
+.avatar-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+}
+
+.avatar-field__picture img[hidden],
+.avatar-field[data-chosen] .avatar-field__empty {
+  display: none;
+}
+
+.avatar-field__empty .icon {
+  width: 36px;
+  height: 36px;
+}
+
+.avatar-field__text {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.avatar-field__actions {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 6px;
+}
+
+.avatar-field[data-ready] .avatar-field__actions {
+  display: flex;
+}
+
+.avatar-field__actions .button:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.avatar-field__replace-text,
+.avatar-field__remove,
+.avatar-field[data-chosen] .avatar-field__choose-text {
+  display: none;
+}
+
+.avatar-field[data-chosen] .avatar-field__replace-text,
+.avatar-field[data-chosen] .avatar-field__remove {
+  display: inline;
+}
+
+.avatar-field__error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.avatar-field__error[hidden] {
+  display: none;
+}
+
+/* Окно кадрирования: квадрат с картинкой, который помещается и на лежащем
+   на боку телефоне, ползунок приближения и кнопки */
+.crop-dialog__area {
+  width: min(100%, 55dvh);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.crop-dialog__area img {
+  display: block;
+  max-width: 100%;
+}
+
+.crop-dialog__zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+
+.crop-dialog__zoom input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  accent-color: var(--color-accent);
+}
+
 /* Часы работы: день, «выходной», «с — до» */
 .hours-fieldset {
   display: grid;
@@ -1830,9 +2375,52 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
     grid-column: 1 / -1;
   }
 
+  .product-row {
+    grid-template-areas:
+      "photo main price"
+      "footer footer footer";
+    grid-template-rows: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 16px;
+  }
+
+  /* Цена — у правого края: колонку под ней делит строка действий */
+  .product-row__price {
+    text-align: right;
+    white-space: nowrap;
+  }
+
   .product-row__actions {
     justify-content: flex-end;
     margin-left: auto;
+  }
+
+  .photo-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  /* «Сделать главным» помещается в одну строку */
+  .photo-tile__caption {
+    min-height: 17px;
+  }
+
+  /* Пять фото занимают весь ряд: замок — полосой под ними, а не одинокой
+     плиткой */
+  .photo-limit {
+    grid-column: 1 / -1;
+    aspect-ratio: auto;
+  }
+
+  .photo-limit__button {
+    flex-direction: row;
+    gap: 8px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .photo-limit__button .icon {
+    width: 20px;
+    height: 20px;
   }
 }
 
@@ -1965,6 +2553,71 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   color: var(--color-text-hint);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+
+/* Фото на проверке: целиком, без обрезки — телефон или водяной знак бывает
+   у самого края. Метка «Новое» — у тех, которых не было в прошлый раз */
+.moderation-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-photos__photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.moderation-photos__photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.moderation-photos__avatar {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--color-text-hint);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.moderation-photos__avatar-link {
+  position: relative;
+  display: block;
+}
+
+.moderation-photos__avatar-link img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: var(--color-neutral-soft);
+  object-fit: cover;
+}
+
+.moderation-photos__new {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.moderation-photos__avatar-link .moderation-photos__new {
+  top: -4px;
+  left: -12px;
 }
 
 .moderation-card__fields {

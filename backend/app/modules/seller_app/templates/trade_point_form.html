@@ -3,21 +3,28 @@
 {% from "catalog/templates/catalog_names.html" import trade_point_kind_name, trade_point_kind_hint, payment_method_name, goods_condition_name, legal_status_name, legal_status_hint %}
 {% from "seller_app/templates/opening_hours.html" import opening_hours_fields %}
 {% from "seller_app/templates/condition_choice.html" import condition_choice %}
+{% from "seller_app/templates/photo_field.html" import photo_field, upload_waiting_note %}
+{% from "seller_app/templates/avatar_field.html" import avatar_field, avatar_crop_dialog %}
 
 {# Форма точки — одна для создания и правки. При ошибке введённое
-   возвращается в форму, ошибки — под полями. Без JavaScript всё работает:
+   возвращается в форму, ошибки — под полями. Без JavaScript работает всё,
+   кроме добавления фото и аватарки (photo-uploader.js, avatar-uploader.js):
    - trade-point-slug.js подставляет ссылку из названия (только при
      создании, suggest_slug);
    - blocked-choice.js выключает кнопку при «Б/у», объяснение показывает CSS;
    - choice-limit.js не даёт отметить больше направлений, чем можно;
-   - trade-point-kind.js делает адрес обязательным для магазина и рынка;
+   - trade-point-kind.js делает адрес и фото обязательными для магазина
+     и рынка;
    - opening-hours.js выключает время у выходных дней.
    Правила проверяет сервер. choices — варианты из seller_app/form_input.py,
-   categories — категории для направлений #}
-{% macro trade_point_form(action, values, cities, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href, suggest_slug=false) -%}
+   avatar и photos — поля с аватаркой и фото оттуда же, categories —
+   категории для направлений #}
+{% macro trade_point_form(action, values, avatar, photos, cities, categories, choices, csrf_token, form_errors, field_errors, submit_label, note, cancel_href, suggest_slug=false) -%}
   <form class="form form--flush" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     {{ form_error_notices(form_errors) }}
+
+    {{ avatar_field(avatar, values.name, field_errors) }}
 
     <div class="form-field">
       <label class="form-field__label" for="name">Название</label>
@@ -85,9 +92,9 @@
       </div>
       {# Адрес обязателен, кроме «без точки, из дома»: правило проверяет сервер,
          скрипт только подсказывает заранее #}
-      <div class="form-field form-row__wide" data-address-field data-optional-for-kinds="{{ choices.kinds_with_optional_address | join(' ') }}">
-        <label class="form-field__label" for="address">Адрес <span class="form-field__optional" data-address-optional>(без точки — необязательно)</span></label>
-        <input class="form-field__input" id="address" name="address" type="text" maxlength="200" value="{{ values.address }}" aria-describedby="address-hint{% if field_errors.address %} address-error{% endif %}"{% if field_errors.address %} aria-invalid="true"{% endif %} />
+      <div class="form-field form-row__wide" data-optional-for-kinds="{{ choices.kinds_with_optional_address | join(' ') }}">
+        <label class="form-field__label" for="address">Адрес <span class="form-field__optional" data-optional-mark>(без точки — необязательно)</span></label>
+        <input class="form-field__input" id="address" name="address" type="text" maxlength="200" data-required-for-other-kinds value="{{ values.address }}" aria-describedby="address-hint{% if field_errors.address %} address-error{% endif %}"{% if field_errors.address %} aria-invalid="true"{% endif %} />
         <p class="form-field__hint" id="address-hint">Улица и дом или название рынка. Торгуете из дома — можно указать только район</p>
         {{ field_error(field_errors, "address") }}
       </div>
@@ -98,6 +105,13 @@
       <input class="form-field__input" id="location_details" name="location_details" type="text" maxlength="100" value="{{ values.location_details }}" placeholder="ряд 3, место 15 · 2 этаж, павильон 12"{{ invalid_attributes(field_errors, "location_details") }} />
       {{ field_error(field_errors, "location_details") }}
     </div>
+
+    {{ photo_field(
+      photos, field_errors,
+      "Вход или вид с улицы, сама точка, внутри. По ним покупатели узнают место, когда приедут",
+      "к точке",
+      optional_kinds=choices.kinds_with_optional_photos,
+    ) }}
 
     {{ opening_hours_fields(values.opening_hours, choices.weekdays, field_errors) }}
 
@@ -149,7 +163,9 @@
     </div>
 
     <p class="form__note">{{ note }}</p>
+    {{ upload_waiting_note() }}
     <button class="button button--primary button--full-width" type="submit">{{ submit_label }}</button>
     <a class="form__cancel" href="{{ cancel_href }}">Отмена</a>
   </form>
+  {{ avatar_crop_dialog() }}
 {%- endmacro %}

@@ -19,10 +19,15 @@ class Tariff(StrEnum):
 class TariffLimits:
     # Сколько торговых точек можно открыть
     max_trade_points: int
+    # Сколько фото можно поставить одному товару и одной точке
+    max_product_photos: int
+    max_trade_point_photos: int
 
 
 TARIFF_LIMITS: dict[Tariff, TariffLimits] = {
-    Tariff.FREE: TariffLimits(max_trade_points=1),
+    Tariff.FREE: TariffLimits(
+        max_trade_points=1, max_product_photos=5, max_trade_point_photos=5
+    ),
 }
 
 

@@ -19,6 +19,7 @@ from app.modules.seller_app.features.add_product.service import (
 )
 from app.modules.seller_app.form_input import (
     form_text,
+    photo_field,
     product_form_choices,
     product_input_from_form,
 )
@@ -54,6 +55,7 @@ async def _page(
                 "current_user": seller,
                 "add_form": add_form,
                 "values": values,
+                "photo_field": photo_field(values.photo_ids, add_form.photo_limits),
                 "choices": product_form_choices(),
             },
             errors or [],

@@ -246,13 +246,33 @@ def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Редакция от 04.12.2026" in response.text
+    assert "Редакция от 07.12.2026" in response.text
     assert "[" not in response.text
 
 
 def test_static_files_are_served(client: TestClient) -> None:
     assert client.get("/static/css/site.css").status_code == 200
     assert client.get("/static/img/logo-mark.svg").status_code == 200
+
+
+# После выпуска новая страница не показывается со старыми стилями: браузер
+# хранит файл, но каждый раз уточняет, не изменился ли он
+def test_static_files_are_revalidated(client: TestClient) -> None:
+    first = client.get("/static/css/site.css")
+    repeated = client.get("/static/css/site.css", headers={"If-None-Match": first.headers["etag"]})
+
+    assert first.headers["cache-control"] == "no-cache"
+    assert repeated.status_code == 304
+    assert repeated.headers["cache-control"] == "no-cache"
+    assert repeated.content == b""
+
+
+# Скрипты-модули браузер выполнит, только если сервер назвал их JavaScript
+def test_scripts_have_javascript_type(client: TestClient) -> None:
+    for path in ("js/photo-uploader.js", "vendor/photoswipe-5.4.4/photoswipe.esm.min.js"):
+        response = client.get(f"/static/{path}")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/javascript")
 
 
 # Политика: в поиске её нет (noindex), по ссылке открывается. Плашка
@@ -265,3 +285,7 @@ def test_privacy_page_is_not_indexed_and_names_seller_data(client: TestClient) -
     assert {"name": "robots", "content": "noindex"} in page.metas
     assert "Donseller в разработке" in response.text
     assert "статус продавца (ИП, организация или самозанятый) и ИНН" in response.text
+    # Фото: что это за данные, где лежат, сколько хранится убранное
+    assert "фото точки и товаров, аватарка точки" in response.text
+    assert "хранение фото (сервис Yandex Object Storage)" in response.text
+    assert "уничтожаются в течение 30 дней" in response.text

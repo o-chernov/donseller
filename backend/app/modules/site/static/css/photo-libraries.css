@@ -1,0 +1,34 @@
+/* Наши правки к стилям библиотек кадрирования (Cropper.js) и просмотра фото
+   (PhotoSwipe). Имена их классов — только здесь, в site.css их нет: уйдёт
+   библиотека — уйдут и её строки отсюда. Файл подключают image-cropping.js
+   и photo-viewing.js после стилей самих библиотек */
+
+/* Кадр аватарки — круглый: так её увидят покупатели */
+.cropper-view-box,
+.cropper-face {
+  border-radius: 50%;
+}
+
+.cropper-view-box {
+  outline: 2px solid #ffffff;
+}
+
+/* Рамка стоит на месте — линии и точки для растягивания не нужны */
+.cropper-line,
+.cropper-point {
+  display: none;
+}
+
+/* За пределами кадра видно, что осталось, но темнее */
+.cropper-modal {
+  opacity: 0.55;
+}
+
+/* Просмотр: «2 из 5» читается и на светлом фото */
+.pswp__counter {
+  opacity: 1;
+  font-weight: 600;
+  text-shadow:
+    0 0 3px #000000,
+    0 0 6px rgb(0 0 0 / 70%);
+}

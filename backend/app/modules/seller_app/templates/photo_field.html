@@ -1,0 +1,100 @@
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import error_text, field_error, plural %}
+
+{# Поле «Фото» в формах товара и точки. Фото загружается сразу после выбора
+   (photo-uploader.js), а с формой уходят только id — скрытые поля photo_ids
+   внутри плиток. Порядок плиток — порядок фото, первое — главное.
+   Без JavaScript добавить, убрать и переставить фото нельзя: кнопок не видно,
+   форма об этом говорит, а уже загруженные фото остаются на месте.
+   field — PhotoField из seller_app/form_input.py: числа для скрипта тоже
+   оттуда, правила проверяет сервер #}
+
+{# Плитка. Этим же макросом собран образец, из которого скрипт делает новую.
+   data-state меняет скрипт: loading — загружается, failed — не загрузилось,
+   нет — готово. Что из подписи видно в каждом состоянии, решает CSS #}
+{% macro photo_tile(tile, number) -%}
+  <li class="photo-tile" data-photo-tile aria-label="Фото {{ number }}">
+    <div class="photo-tile__picture">
+      <img class="photo-tile__image" {% if tile %}src="{{ tile.url }}" {% else %}hidden {% endif %}alt="" draggable="false" decoding="async" data-photo-image />
+      <span class="photo-tile__progress" data-photo-progress></span>
+      <button class="photo-tile__remove" type="button" aria-label="Убрать фото" data-photo-remove>{{ icon("close") }}</button>
+    </div>
+    <div class="photo-tile__caption">
+      <span class="photo-tile__main">Главное</span>
+      <button class="button-link photo-tile__make-main" type="button" data-photo-make-main>Сделать главным</button>
+      <span class="photo-tile__status" data-photo-status>Загрузка</span>
+      <button class="button-link photo-tile__retry" type="button" data-photo-retry>Повторить</button>
+    </div>
+    <input type="hidden" name="photo_ids" value="{{ tile.id if tile else '' }}"{% if not tile %} disabled{% endif %} data-photo-id />
+  </li>
+{%- endmacro %}
+
+{# Тексты ошибок для скриптов загрузки: они в messages.html, как у остальных
+   ошибок, второй копии в JavaScript нет. Без кода — для неизвестной ошибки #}
+{% macro upload_error_texts(errors) -%}
+  <template data-upload-error-texts>
+    {%- for error in errors %}
+      <p data-code="{{ error.code }}">{{ error_text(error) }}</p>
+    {%- endfor %}
+    <p data-code="PHOTO_NOT_UPLOADED">Фото не загрузилось. Нажмите на нём «Повторить» или уберите его</p>
+    <p data-code="">{{ error_text({"code": ""}) }}</p>
+  </template>
+{%- endmacro %}
+
+{# what — «к товару», «к точке»; optional_kinds — типы точки, для которых
+   фото необязательны (trade-point-kind.js) #}
+{% macro photo_field(field, field_errors, hint, what, optional_kinds=()) -%}
+  <div class="photo-field" role="group" aria-labelledby="photo_ids-label" data-photo-field data-min-count="{{ field.min_count }}" data-max-count="{{ field.max_count }}" data-max-side="{{ field.max_side }}" data-min-short-side="{{ field.min_short_side }}"{% if optional_kinds %} data-optional-for-kinds="{{ optional_kinds | join(' ') }}"{% endif %}{% if field.tiles | length >= field.max_count %} data-full{% endif %} aria-describedby="photo_ids-hint{% if field_errors.photo_ids %} photo_ids-error{% endif %}">
+    <div class="photo-field__head">
+      <p class="form-field__label" id="photo_ids-label">Фото{% if optional_kinds %} <span class="form-field__optional" data-optional-mark>(без точки — необязательно)</span>{% endif %}</p>
+      <p class="photo-field__counter" aria-live="polite"><span data-photo-count>{{ field.tiles | length }}</span> из {{ field.max_count }}</p>
+    </div>
+    <p class="form-field__hint" id="photo_ids-hint">{{ hint }}</p>
+
+    <ul class="photo-grid" data-photo-list>
+      {% for tile in field.tiles %}
+        {{ photo_tile(tile, loop.index) }}
+      {% endfor %}
+
+      {# На телефоне — две кнопки: снять и взять из галереи. Обычный выбор
+         файла на новых Android камеру не предлагает. На компьютере — одна.
+         HEIC в списке нет намеренно: тогда айфон сам отдаёт JPEG #}
+      <li class="photo-add" data-photo-add>
+        <label class="photo-add__option photo-add__option--camera">
+          {{ icon("camera") }}<span>Снять</span>
+          <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-photo-input />
+        </label>
+        <label class="photo-add__option">
+          {{ icon("image") }}<span class="photo-add__computer-text">Добавить фото</span><span class="photo-add__phone-text">Из галереи</span>
+          <input class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple data-photo-input />
+        </label>
+        <p class="photo-add__drop-hint">или перетащите сюда</p>
+      </li>
+
+      {# Предел тарифа: вместо кнопок — замок «Pro» и окно с объяснением #}
+      <li class="photo-limit">
+        <button class="photo-limit__button" type="button" popovertarget="photo-limit-dialog">{{ icon("lock") }}<span>Больше фото</span><span class="pro-badge">Pro</span></button>
+        <div class="dialog" id="photo-limit-dialog" popover role="dialog" aria-labelledby="photo-limit-dialog-title">
+          <div class="dialog__form">
+            <h2 class="dialog__title" id="photo-limit-dialog-title">Больше фото — в тарифе Pro</h2>
+            <p class="dialog__text">На вашем тарифе {{ what }} можно добавить {{ field.max_count }} фото. Тариф Pro, где их больше, появится позже. Чтобы поставить другое фото, уберите одно из загруженных.</p>
+            <div class="dialog__actions">
+              <button class="button button--secondary" type="button" popovertarget="photo-limit-dialog" popovertargetaction="hide">Понятно</button>
+            </div>
+          </div>
+        </div>
+      </li>
+    </ul>
+
+    <template data-photo-tile-template>{{ photo_tile(none, "") }}</template>
+    {{ upload_error_texts(field.errors) }}
+    <ul class="photo-field__errors" role="alert" data-photo-errors></ul>
+    {{ field_error(field_errors, "photo_ids") }}
+    <noscript><p class="form-field__hint">Чтобы добавить или убрать фото, включите JavaScript в браузере.</p></noscript>
+  </div>
+{%- endmacro %}
+
+{# Форма подождёт, пока догрузятся фото, и отправится сама (form-uploads.js) #}
+{% macro upload_waiting_note() -%}
+  <p class="form__waiting" role="status" data-upload-waiting hidden>Догружаем фото — форма отправится сама…</p>
+{%- endmacro %}

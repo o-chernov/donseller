@@ -5,11 +5,12 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/photo-uploader.js') }}" type="module"></script>
 {% endblock %}
 
-{# Правка товара. Текст снова проверит модератор, цена, наличие,
-   состояние и маркировка меняются сразу. Отклонённый товар — с причиной отказа и контактами
-   над формой #}
+{# Правка товара. Новые фото и текст снова проверит модератор; цена, наличие,
+   состояние, маркировка и порядок фото меняются сразу. Отклонённый товар —
+   с причиной отказа и контактами над формой #}
 {% block section %}
   {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
   <p class="account__lead">Точка «{{ edit_form.trade_point_name }}»</p>
@@ -18,9 +19,9 @@
   {% endif %}
   <div class="panel">
     {{ product_form(
-      point_path ~ "/products/" ~ edit_form.product_id ~ "/edit", edit_form.values, edit_form.categories, choices, csrf_token, form_errors, field_errors,
+      point_path ~ "/products/" ~ edit_form.product_id ~ "/edit", edit_form.values, photo_field, edit_form.categories, choices, csrf_token, form_errors, field_errors,
       "Сохранить",
-      "Изменения названия, бренда, страны-изготовителя и описания снова проверит модератор. Цена, единица, наличие, категория, состояние и маркировка меняются сразу.",
+      "Новые фото и изменения названия, бренда, страны-изготовителя и описания снова проверит модератор. Удалить или переставить фото, изменить цену, единицу, наличие, категорию, состояние и маркировку можно сразу.",
       point_path,
     ) }}
   </div>

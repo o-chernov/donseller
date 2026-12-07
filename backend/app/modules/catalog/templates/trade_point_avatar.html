@@ -1,0 +1,15 @@
+{# Аватарка точки: картинка или круг с первой буквой названия. Кавычки
+   в начале названия («Обувь на Мытном») пропускаем. avatar — PhotoView
+   или None. Рядом всегда есть название, поэтому экранные чтецы круг
+   пропускают #}
+{% macro trade_point_avatar(avatar, name, css_class="") -%}
+  {%- if avatar %}
+    <img class="trade-point-avatar {{ css_class }}" src="{{ avatar.small_url }}" alt="" decoding="async" />
+  {%- else %}
+    <span class="trade-point-avatar {{ css_class }}" aria-hidden="true">{{ trade_point_letter(name) }}</span>
+  {%- endif %}
+{%- endmacro %}
+
+{% macro trade_point_letter(name) -%}
+  {{ (name | replace("«", "") | replace('"', "") | trim)[:1] | upper }}
+{%- endmacro %}

@@ -50,7 +50,8 @@ services:
       # В первые 30 с проверка каждые 2 с: при деплое сервер быстрее видит healthy
       start_interval: 2s
 
-  # Фоновые задачи Celery: письма (подтверждение email, сброс пароля).
+  # Фоновые задачи Celery: письма (подтверждение email, сброс пароля),
+  # уборка ненужных фото из хранилища S3.
   # Тот же образ, что у app. Свой entrypoint — без миграций: их применяет
   # только app, иначе alembic запускался бы в двух контейнерах сразу.
   # entrypoint в compose отменяет и CMD образа.
@@ -64,8 +65,8 @@ services:
     env_file: .env
     entrypoint: ["celery", "-A", "app.worker:celery_app", "worker", "--loglevel", "INFO", "--concurrency", "1", "--without-gossip", "--without-mingle", "--without-heartbeat"]
 
-    # db — база, mq — RabbitMQ, default — выход в интернет к почтовому серверу (SMTP).
-    # Портов наружу нет
+    # db — база, mq — RabbitMQ, default — выход в интернет: почтовый сервер (SMTP)
+    # и хранилище фото (S3). Портов наружу нет
     networks: [default, db, mq]
 
     security_opt: ["no-new-privileges:true"]
@@ -88,8 +89,8 @@ services:
       start_interval: 5s
 
   # Расписание Celery: раз в 5 секунд запускает перенос событий из таблицы
-  # outbox_events в очередь. Нужна только сеть mq. Файл расписания — в /tmp:
-  # остальная файловая система только для чтения
+  # outbox_events в очередь, раз в час — уборку фото. Нужна только сеть mq.
+  # Файл расписания — в /tmp: остальная файловая система только для чтения
   beat:
     image: ${DONSELLER_IMAGE:?set DONSELLER_IMAGE in .env}
     restart: unless-stopped

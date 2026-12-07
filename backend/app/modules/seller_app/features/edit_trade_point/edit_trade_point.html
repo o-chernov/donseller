@@ -13,18 +13,24 @@
   <script src="{{ url_for('static', path='js/choice-limit.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/opening-hours.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/trade-point-kind.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/photo-uploader.js') }}" type="module"></script>
+  <script src="{{ url_for('static', path='js/avatar-uploader.js') }}" type="module"></script>
 {% endblock %}
 
 {% block section %}
   {% set point_path = "/account/points/" ~ edit_form.trade_point_id %}
+  {% set note = "Новые фото и аватарку, изменения названия, ссылки, адреса, места, примечания, описания, направлений, статуса и ИНН снова проверит модератор. Удалить или переставить фото, изменить тип, город, часы и оплату можно сразу." %}
+  {% if edit_form.moderation_status == "approved" %}
+    {% set note = note ~ " Пока модератор проверяет, точка скрыта от покупателей и добавлять товары нельзя." %}
+  {% endif %}
   {% if edit_form.moderation_status == "rejected" %}
     {{ rejection_block(edit_form.rejection, "Точка не прошла проверку", "Исправьте данные ниже и сохраните — точка снова уйдёт на проверку.") }}
   {% endif %}
   <div class="panel">
     {{ trade_point_form(
-      point_path ~ "/edit", edit_form.values, edit_form.cities, edit_form.categories, choices, csrf_token, form_errors, field_errors,
+      point_path ~ "/edit", edit_form.values, avatar_field, photo_field, edit_form.cities, edit_form.categories, choices, csrf_token, form_errors, field_errors,
       "Сохранить",
-      "Изменения названия, ссылки, адреса, места, примечания, описания, направлений, статуса и ИНН снова проверит модератор. Тип, город, часы и оплата меняются сразу.",
+      note,
       point_path,
     ) }}
   </div>

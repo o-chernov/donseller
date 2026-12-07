@@ -1,18 +1,27 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
+from app.core.api_errors import (
+    ApiRequestSizeMiddleware,
+    api_error_response,
+    install_api_error_handlers,
+    is_api_request,
+)
 from app.core.cookies import PendingCookiesMiddleware
 from app.core.database import engine
 from app.core.dependencies import SessionDep
+from app.core.errors import AppError
 from app.core.settings import settings
-from app.modules.auth.dependencies import ActiveAccountRequired, LoginRequired, RoleNotAllowed
+from app.modules.auth.domain.errors import ActiveAccountRequired, LoginRequired, RoleNotAllowed
 from app.modules.auth.features.change_password.pages import router as change_password_router
 from app.modules.auth.features.confirm_email.pages import router as confirm_email_router
 from app.modules.auth.features.login.pages import router as login_router
@@ -33,13 +42,30 @@ from app.modules.seller_app.features.edit_trade_point.pages import (
     router as edit_trade_point_router,
 )
 from app.modules.seller_app.features.my_trade_point.pages import router as my_trade_point_router
+from app.modules.seller_app.features.upload_photo.api import router as upload_photo_router
 from app.modules.site.features.account.pages import router as account_router
 from app.modules.site.features.home.pages import router as home_router
 from app.modules.site.features.privacy.pages import router as privacy_router
 
-# Статика сайта (CSS, картинки). Путь строим от этого файла, чтобы не зависеть
-# от папки, из которой запущено приложение
+# Статика сайта (CSS, скрипты, картинки). Путь строим от этого файла, чтобы
+# не зависеть от папки, из которой запущено приложение
 SITE_STATIC_DIR = Path(__file__).parent / "modules" / "site" / "static"
+
+# Предел любого запроса. Самый большой честный — фото: до 5 МБ и заголовки
+# формы вокруг него. Без предела файл оседал бы во временной папке,
+# а она на сервере в памяти
+MAX_REQUEST_BYTES = 6 * 1024 * 1024
+
+
+# Статика с проверкой свежести: браузер хранит файл, но перед показом
+# спрашивает, не изменился ли он (ответ 304 — без самого файла). Без этого
+# браузер сам решает, сколько хранить, и после выпуска новая страница
+# несколько часов показывалась бы со старыми стилями
+class RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 @asynccontextmanager
@@ -54,6 +80,11 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.ENABLE_DOCS else None,
 )
 
+# Слишком большой запрос отклоняем до чтения: страницам — обычным ответом 413,
+# API — JSON. Добавленное раньше стоит ближе к приложению, поэтому разрешения
+# CORS и cookie ниже дописываются и к этим ответам
+app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_REQUEST_BYTES)
+app.add_middleware(ApiRequestSizeMiddleware, max_body_size=MAX_REQUEST_BYTES)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,
@@ -84,29 +115,41 @@ app.include_router(edit_trade_point_router)
 app.include_router(add_product_router)
 app.include_router(edit_product_router)
 app.include_router(privacy_router)
-app.mount("/static", StaticFiles(directory=SITE_STATIC_DIR), name="static")
+# JSON API для скриптов страниц, позже — для мини-приложений
+app.include_router(upload_photo_router)
+app.mount("/static", RevalidatedStaticFiles(directory=SITE_STATIC_DIR), name="static")
+
+# Фото из папки — только при локальном хранилище. На сервере браузер берёт
+# их прямо из S3, приложение в этом не участвует
+if settings.FILE_STORAGE == "local" and settings.LOCAL_MEDIA_DIR is not None:
+    settings.LOCAL_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount(settings.MEDIA_URL, StaticFiles(directory=settings.LOCAL_MEDIA_DIR), name="media")
+
+# Ошибки под /api/ — JSON одной формы
+install_api_error_handlers(app)
+
+# Куда страница ведёт того, кому она закрыта
+ACCESS_REDIRECTS = {
+    # Не вошёл — на вход
+    LoginRequired: "/login",
+    # Аккаунт заблокирован — на страницу с причиной и контактами
+    # (модуль управления)
+    ActiveAccountRequired: "/account/blocked",
+    # Раздел чужой роли — в свой кабинет
+    RoleNotAllowed: "/account",
+}
 
 
-# Страница только для вошедших, а посетитель не вошёл — ведём на вход.
-# 303: браузер откроет /login обычным GET
-@app.exception_handler(LoginRequired)
-async def redirect_to_login(request: Request, exc: LoginRequired) -> RedirectResponse:
-    return RedirectResponse("/login", status_code=303)
+# 303: браузер откроет страницу обычным GET. API никуда не ведёт: скрипту
+# нужен код ошибки, а не страница входа вместо ответа
+async def answer_access_denied(request: Request, error: AppError) -> Response:
+    if is_api_request(request):
+        return api_error_response(error)
+    return RedirectResponse(ACCESS_REDIRECTS[type(error)], status_code=303)
 
 
-# Раздел кабинета, а аккаунт заблокирован — на страницу с причиной
-# и контактами (модуль управления)
-@app.exception_handler(ActiveAccountRequired)
-async def redirect_to_blocked_notice(
-    request: Request, exc: ActiveAccountRequired
-) -> RedirectResponse:
-    return RedirectResponse("/account/blocked", status_code=303)
-
-
-# Раздел чужой роли — в свой кабинет
-@app.exception_handler(RoleNotAllowed)
-async def redirect_to_own_account(request: Request, exc: RoleNotAllowed) -> RedirectResponse:
-    return RedirectResponse("/account", status_code=303)
+for access_error in ACCESS_REDIRECTS:
+    app.add_exception_handler(access_error, answer_access_denied)
 
 
 @app.get("/health")
