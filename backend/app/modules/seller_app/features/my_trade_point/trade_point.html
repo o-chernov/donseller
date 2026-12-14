@@ -3,6 +3,7 @@
 {% from "site/templates/messages.html" import error_text, plural %}
 {% from "seller_app/templates/trade_point_header.html" import trade_point_header %}
 {% from "seller_app/templates/product_list.html" import product_filters, product_list %}
+{% from "seller_app/templates/catalog_progress.html" import catalog_progress_block %}
 {% set page_title = "Моя точка" %}
 
 {# «Моя точка» (вариант А): сверху шапка точки, ниже фильтр и товары.
@@ -17,12 +18,13 @@
 
 {% block notices %}
   {{ super() }}
+  {% set waits_for_city = page.trade_point.is_waiting_for_city %}
   {% if notice == "trade_point_created" %}
-    <p class="notice notice--success" role="status">Точка создана и отправлена на проверку.</p>
+    <p class="notice notice--success" role="status">{{ "Точка создана. Она подождёт подключения города." if waits_for_city else "Точка создана и отправлена на проверку." }}</p>
   {% elif notice == "trade_point_saved" %}
     <p class="notice notice--success" role="status">Изменения сохранены.</p>
   {% elif notice == "trade_point_resubmitted" %}
-    <p class="notice notice--success" role="status">Изменения сохранены и отправлены на проверку.</p>
+    <p class="notice notice--success" role="status">{{ "Изменения сохранены. Точка подождёт подключения города." if waits_for_city else "Изменения сохранены и отправлены на проверку." }}</p>
   {% elif notice == "product_created" %}
     <p class="notice notice--success" role="status">Товар добавлен и отправлен на проверку.</p>
   {% elif notice == "product_saved" %}
@@ -59,12 +61,21 @@
     {% endif %}
   </div>
 
-  {# Отклонённая точка: причина и контакты — в шапке точки #}
-  {% if card.moderation_status == "pending" %}
+  {# Отклонённая точка: причина и контакты — в шапке точки. Город не подключён —
+     точка ждёт: в «Проверку» не попадает, покупатели её не видят #}
+  {% if card.is_waiting_for_city and card.moderation_status == "pending" %}
+    <p class="notice notice--warning">Точка ждёт город: Donseller {{ card.city_prepositional_name }} ещё не работает. На проверку она уйдёт сама, когда мы подключим город.</p>
+  {% elif card.is_waiting_for_city and card.moderation_status == "approved" %}
+    <p class="notice notice--warning">Точка ждёт город: покупатели увидят её, когда Donseller заработает {{ card.city_prepositional_name }}. Добавлять товары пока нельзя.</p>
+  {% elif card.moderation_status == "pending" %}
     <p class="notice notice--warning">Точка на проверке с {{ card.moderation_requested_at | display_datetime }}. Покупатели её пока не видят.{% if not page.can_add_products %} Товары можно будет добавить после одобрения.{% endif %}</p>
   {% endif %}
 
   {{ trade_point_header(card, weekdays, today) }}
+
+  {% if page.catalog_progress %}
+    {{ catalog_progress_block(page.catalog_progress, card) }}
+  {% endif %}
 
   <section class="products-section" aria-labelledby="products-title">
     <div class="products-section__head">
@@ -74,7 +85,15 @@
       {% endif %}
     </div>
     {% if not page.can_add_products %}
-      <p class="locked-state">{{ icon("lock") }}<span>Добавлять товары можно после одобрения точки.</span></p>
+      <p class="locked-state">{{ icon("lock") }}<span>
+        {%- if card.is_waiting_for_city and card.moderation_status == "approved" -%}
+          Добавлять товары можно будет, когда мы подключим город.
+        {%- elif card.is_waiting_for_city -%}
+          Добавлять товары можно будет, когда мы подключим город и одобрим точку.
+        {%- else -%}
+          Добавлять товары можно после одобрения точки.
+        {%- endif -%}
+      </span></p>
     {% endif %}
     {# Отклонённые товары не теряются среди сотни других: число и ссылка
        на фильтр «Отклонённые» #}

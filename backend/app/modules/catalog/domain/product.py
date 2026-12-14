@@ -46,7 +46,7 @@ from app.modules.catalog.domain.photo_set import (
     photo_order,
 )
 from app.modules.catalog.domain.product_photo import ProductPhoto
-from app.modules.catalog.domain.trade_point import TradePoint
+from app.modules.catalog.domain.trade_point import TradePoint, require_city_for_moderation
 from app.modules.photos.domain.photo import Photo
 
 # Товар торговой точки. Три независимых состояния — три колонки: проверка
@@ -444,26 +444,23 @@ async def find_point_product(
     return product
 
 
-# Товар по id с фото и вместе с его точкой (продавец — владелец точки), без
-# проверки владельца — для проверки админом (позже ИИ). Блокируется только
-# строка товара. Нет товара или кривой id (None) — «товар не найден»
-async def find_product_with_trade_point(
-    session: AsyncSession, product_id: uuid.UUID | None, *, for_update: bool = False
+# Точка блокируется до товара, как при её удалении. Пока идёт проверка,
+# продавец не перенесёт точку в другой город, а админ не остановит в нём набор.
+async def lock_product_for_moderation(
+    session: AsyncSession, product_id: uuid.UUID | None
 ) -> tuple[Product, TradePoint]:
     if product_id is None:
         raise ProductNotFound()
-    statement = (
-        select(Product, TradePoint)
-        .join(TradePoint, TradePoint.id == Product.trade_point_id)
+    trade_point = await session.scalar(
+        select(TradePoint)
+        .join(Product, Product.trade_point_id == TradePoint.id)
         .where(Product.id == product_id)
-        .options(product_photos())
+        .with_for_update(read=True, of=TradePoint)
     )
-    if for_update:
-        statement = statement.with_for_update(of=Product)
-    row = (await session.execute(statement)).first()
-    if row is None:
+    if trade_point is None:
         raise ProductNotFound()
-    product, trade_point = row
+    await require_city_for_moderation(session, trade_point.city_id)
+    product = await find_point_product(session, trade_point.id, product_id, for_update=True, with_photos=True)
     return product, trade_point
 
 

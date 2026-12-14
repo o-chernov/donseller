@@ -1,11 +1,20 @@
 {% extends "site/templates/base.html" %}
 
-{# Главная пока без рассказа о сервисе: его добавит будущий лендинг #}
+{# Главная. Подключённых городов нет — короткое приветствие (рассказ
+   о сервисе — на лендинге города). Несколько — список городов. Один —
+   сюда не попадают: главная сразу ведёт на его лендинг #}
 {% block content %}
   <section class="hero">
     <p class="hero__badge">Скоро открытие</p>
     <h1 class="hero__title">Donseller</h1>
-    {% if current_user %}
+    {% if cities %}
+      <p class="hero__text">Каталог местных магазинов и рынков. Выберите город:</p>
+      <ul class="home-cities">
+        {% for city in cities %}
+          <li><a class="home-cities__link" href="/{{ city.slug }}">{{ city.name }}</a>{% if city.opening_date %} <span class="home-cities__date">— открытие {{ city.opening_date | display_long_date }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% elif current_user %}
       <p class="hero__text">Вы уже с нами. Новые разделы появятся в кабинете.</p>
       <div class="hero__actions">
         <a class="button button--primary" href="/account">Перейти в кабинет</a>

@@ -64,11 +64,20 @@ from app.modules.auth.subscribers import (  # noqa: E402
 from app.modules.seller_app.features.upload_photo.service import (  # noqa: E402
     PHOTO_UPLOADS_PER_SELLER,
 )
-from app.modules.seller_app.subscribers import send_moderation_notice  # noqa: E402
+from app.modules.seller_app.subscribers import (  # noqa: E402
+    send_campaign_cancelled_notice,
+    send_moderation_notice,
+    send_place_awarded_notice,
+)
 from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
-# Справочники (регионы, города, категории) заполняет миграция — их не очищаем
+# Справочники (регионы, города, категории) заполняет миграция — их не очищаем,
+# а возвращаем к исходному виду (_reset_database)
 APPLICATION_TABLES = (
+    "seller_campaign_awards",
+    "seller_campaign_places",
+    "seller_campaign_runs",
+    "seller_campaigns",
     "moderation_decisions",
     "product_photos",
     "products",
@@ -97,8 +106,10 @@ RATE_LIMITERS = (
 )
 # Подписчики, которые отправляют письма: в тестах отправка подменяется
 LETTER_SUBSCRIBER_MODULES = (
+    send_campaign_cancelled_notice,
     send_email_confirmation,
     send_moderation_notice,
+    send_place_awarded_notice,
     send_password_change_code,
     send_password_changed_notice,
     send_password_reset_link,
@@ -126,16 +137,34 @@ def test_database() -> None:
     command.upgrade(Config("alembic.ini"), "head")
 
 
-async def _truncate_tables() -> None:
+# Город тестов по умолчанию — Донецк, он подключён («Набор»): точки в нём
+# проверяют. Остальные города — «Скоро», как после миграции
+DEFAULT_TEST_CITY = "Донецк"
+DEFAULT_ACTIVITY_THRESHOLD = 5
+
+
+async def _reset_database() -> None:
     async with worker_session() as session:
         await session.execute(text(f"TRUNCATE {', '.join(APPLICATION_TABLES)} CASCADE"))
+        await session.execute(
+            text(
+                "UPDATE cities SET stage = CASE WHEN name = :city THEN 'recruiting'"
+                " ELSE 'soon' END, opening_date = NULL, vk_url = NULL, max_url = NULL"
+            ),
+            {"city": DEFAULT_TEST_CITY},
+        )
+        await session.execute(
+            text("UPDATE product_categories SET activity_threshold = :threshold"),
+            {"threshold": DEFAULT_ACTIVITY_THRESHOLD},
+        )
         await session.commit()
 
 
-# Каждый тест — с пустыми таблицами и обнулёнными лимитами
+# Каждый тест — с пустыми таблицами, исходными справочниками и обнулёнными
+# лимитами
 @pytest.fixture(autouse=True)
 def clean_state() -> None:
-    asyncio.run(_truncate_tables())
+    asyncio.run(_reset_database())
     for limiter in RATE_LIMITERS:
         limiter.reset()
 
@@ -260,7 +289,7 @@ def confirm_email(email: str = "ivan@example.com") -> None:
 
 
 # Id из справочников, которые заполняет миграция
-def city_id(name: str = "Донецк") -> str:
+def city_id(name: str = DEFAULT_TEST_CITY) -> str:
     return str(query("SELECT id FROM cities WHERE name = :name", name=name)[0]["id"])
 
 

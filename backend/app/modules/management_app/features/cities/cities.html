@@ -1,0 +1,43 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import error_text, plural %}
+{% from "cities/templates/city_names.html" import city_stage_name %}
+{% from "seller_campaigns/templates/campaign_names.html" import campaign_state_name %}
+{% from "management_app/templates/city_tabs.html" import city_tabs %}
+{% set page_title = "Города" %}
+
+{# Раздел админа «Города»: где работает Donseller. Подключённые сверху,
+   за ними те, где ждут точки, потом остальные. rows — CityRow из сервиса #}
+
+{% block notices %}
+  {{ super() }}
+  {% for error in form_errors + (field_errors.values() | list) %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  {{ city_tabs("cities") }}
+  <ul class="city-list">
+    {% for row in rows %}
+      <li class="panel city-row">
+        <div class="city-row__head">
+          <a class="city-row__name" href="/account/cities/{{ row.id }}">{{ row.name }}</a>
+          <span class="status-badge status-badge--{{ 'approved' if row.is_connected else 'neutral' }}">{{ city_stage_name(row.stage) }}</span>
+        </div>
+        <p class="city-row__meta">
+          {%- if row.is_connected -%}
+            Точек {{ row.points_count }}, активных {{ row.active_count }}
+            {%- if row.opening_date %} · открытие {{ row.opening_date | display_long_date }}{% endif %}
+          {%- elif row.points_count -%}
+            Ждут подключения: {{ row.points_count }} {{ plural(row.points_count, "точка", "точки", "точек") }}
+          {%- else -%}
+            Точек нет
+          {%- endif -%}
+        </p>
+        {% for campaign in row.campaigns %}
+          <p class="city-row__campaign">«{{ campaign.title }}» — {{ campaign_state_name(campaign.state) }}, занято {{ campaign.taken }} из {{ campaign.total }}</p>
+        {% endfor %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock %}

@@ -21,6 +21,7 @@ from app.modules.catalog.domain.errors import (
     AddressTooLong,
     CityRequired,
     LocationDetailsTooLong,
+    ModerationItemChanged,
     OpeningHoursEmpty,
     OpeningHoursNoteTooLong,
     PaymentMethodInvalid,
@@ -68,6 +69,7 @@ from app.modules.catalog.domain.photo_set import (
 from app.modules.catalog.domain.product_category import ProductCategory, find_categories
 from app.modules.catalog.domain.trade_point_photo import TradePointPhoto
 from app.modules.catalog.domain.trade_point_slug import SLUG_MAX_LENGTH, parse_slug
+from app.modules.cities.domain.city import City, connected_city_condition, is_city_connected
 from app.modules.photos.domain.photo import Photo
 
 # Торговая точка продавца: магазин, место на рынке или «без точки, из дома».
@@ -164,7 +166,7 @@ class TradePoint(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
-    # Направления, фото и аватарка. lazy="raise": загружаются явно
+    # Направления, фото, аватарка и город. lazy="raise": загружаются явно
     # (with_details=True или trade_point_details) только там, где нужны, —
     # забытая загрузка падает в тестах, а не делает тихий запрос.
     # passive_deletes: при удалении точки строки связи удаляет база
@@ -185,16 +187,20 @@ class TradePoint(Base):
         passive_deletes=True,
     )
     avatar: Mapped[Photo | None] = relationship(lazy="raise")
+    # Город: от его этапа зависит, проверяют ли точку и видна ли она
+    city: Mapped[City] = relationship(lazy="raise")
 
 
 # Загрузить вместе с точками всё, что показывают и проверяют: направления,
-# фото и аватарку. Своими запросами, а не соединением: с соединением PostgreSQL
-# не дал бы заблокировать строку точки (FOR UPDATE)
+# фото, аватарку и город. Своими запросами, а не соединением: с соединением
+# PostgreSQL не дал бы заблокировать строку точки (FOR UPDATE), а город
+# заблокировался бы вместе с ней
 def trade_point_details() -> tuple[ExecutableOption, ...]:
     return (
         selectinload(TradePoint.categories),
         selectinload(TradePoint.photo_links).joinedload(TradePointPhoto.photo, innerjoin=True),
         selectinload(TradePoint.avatar),
+        selectinload(TradePoint.city),
     )
 
 
@@ -278,7 +284,7 @@ def _categories_invalid() -> TradePointCategoriesInvalid:
 
 # Проверка формы точки: все ошибки сразу, чтобы человек исправил их за один раз.
 # Город, направления и фото здесь проверяются только как формат id и число —
-# есть ли они, проверяет сервис (ensure_city_exists, find_trade_point_categories,
+# есть ли они, проверяет сервис (find_trade_point_city, find_trade_point_categories,
 # find_photos_to_place). Свободна ли ссылка — тоже сервис (ensure_slug_free).
 # photo_limits — сколько фото нужно и можно
 def parse_trade_point_input(raw: TradePointInput, photo_limits: PhotoLimits) -> TradePointFields:
@@ -442,10 +448,12 @@ def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
 # - текст: название, адрес, место, примечание, описание, ссылка;
 # - направления: без этого «Мебель» после одобрения сменили бы
 #   на «Продукты», и проверка профиля была бы обойдена;
+# - город: от него зависят места в акциях, а адрес сверяют с городом;
 # - статус продавца и ИНН: проверяющий сверяет их с ФНС;
 # - фото и аватарка.
-# Тип, город, часы и способы оплаты — значения из списков, их правка
-# проверки не требует. Направления и фото должны быть загружены
+# Тип, часы и способы оплаты — значения из списков, их правка проверки
+# не требует. Направления, фото и город должны быть загружены. У новой
+# точки до первого сохранения города ещё нет
 def trade_point_moderated_content(trade_point: TradePoint) -> ModeratedContent:
     return {
         "name": trade_point.name,
@@ -455,6 +463,8 @@ def trade_point_moderated_content(trade_point: TradePoint) -> ModeratedContent:
         "opening_hours_note": trade_point.opening_hours_note,
         "description": trade_point.description,
         "categories": ", ".join(category.name for category in trade_point.categories) or None,
+        "city": trade_point.city.name if trade_point.city is not None else None,
+        "city_id": str(trade_point.city_id) if trade_point.city_id is not None else None,
         "legal_status": trade_point.legal_status,
         "inn": trade_point.inn,
         PHOTOS_CONTENT_KEY: moderated_photo_ids(trade_point.photo_links),
@@ -464,8 +474,8 @@ def trade_point_moderated_content(trade_point: TradePoint) -> ModeratedContent:
     }
 
 
-# Точка для решения проверки: продавец и проверяемое. Направления и фото
-# должны быть загружены
+# Точка для решения проверки: продавец и проверяемое. Направления, фото
+# и город должны быть загружены
 def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject:
     return ModerationSubject(
         kind=ModeratedItemKind.TRADE_POINT,
@@ -479,6 +489,7 @@ def trade_point_moderation_subject(trade_point: TradePoint) -> ModerationSubject
 def _assign_fields(
     trade_point: TradePoint,
     fields: TradePointFields,
+    city: City,
     categories: list[ProductCategory],
     photos: Sequence[Photo],
     avatar: Photo | None,
@@ -495,7 +506,9 @@ def _assign_fields(
     trade_point.goods_condition = fields.goods_condition
     trade_point.categories = categories
     trade_point.kind = fields.kind
-    trade_point.city_id = fields.city_id
+    # И связь, и id: по связи считается проверяемое (название города)
+    trade_point.city = city
+    trade_point.city_id = city.id
     trade_point.address = fields.address
     trade_point.location_details = fields.location_details
     trade_point.opening_hours = fields.opening_hours.to_json()
@@ -506,31 +519,34 @@ def _assign_fields(
     trade_point.inn = fields.inn
 
 
-# Новая точка — сразу «на проверке». categories — направления из справочника
-# (find_trade_point_categories), photos и avatar — фото из формы
-# (find_photos_to_place, find_avatar_to_place). Коммитит вызвавший сервис
+# Новая точка — сразу «на проверке». city — город из справочника
+# (find_trade_point_city), categories — направления (find_trade_point_categories),
+# photos и avatar — фото из формы (find_photos_to_place, find_avatar_to_place).
+# Коммитит вызвавший сервис
 def add_trade_point(
     session: AsyncSession,
     seller_id: uuid.UUID,
     fields: TradePointFields,
+    city: City,
     categories: list[ProductCategory],
     photos: Sequence[Photo],
     avatar: Photo | None,
     now: datetime,
 ) -> TradePoint:
     trade_point = TradePoint(id=uuid7(), seller_id=seller_id)
-    _assign_fields(trade_point, fields, categories, photos, avatar)
+    _assign_fields(trade_point, fields, city, categories, photos, avatar)
     send_to_moderation(trade_point, now)
     session.add(trade_point)
     return trade_point
 
 
-# Правка точки. Направления и фото точки должны быть загружены
+# Правка точки. Направления, фото и город точки должны быть загружены
 # (with_details=True): по ним видно, изменилось ли проверяемое. Возвращает,
 # ушла ли точка на проверку снова
 def apply_trade_point_fields(
     trade_point: TradePoint,
     fields: TradePointFields,
+    city: City,
     categories: list[ProductCategory],
     photos: Sequence[Photo],
     avatar: Photo | None,
@@ -538,7 +554,7 @@ def apply_trade_point_fields(
 ) -> bool:
     content_before = trade_point_moderated_content(trade_point)
     order_before = photo_order(trade_point.photo_links)
-    _assign_fields(trade_point, fields, categories, photos, avatar)
+    _assign_fields(trade_point, fields, city, categories, photos, avatar)
     if photo_order(trade_point.photo_links) != order_before:
         # Фото — в своей таблице: строка точки сама не отметила бы правку
         trade_point.updated_at = now
@@ -548,6 +564,14 @@ def apply_trade_point_fields(
         send_to_moderation(trade_point, now)
         return True
     return False
+
+
+# Город из справочника по id из формы. Нет такого — ошибка поля «Город»
+async def find_trade_point_city(session: AsyncSession, city_id: uuid.UUID) -> City:
+    city = await session.get(City, city_id)
+    if city is None:
+        raise ValidationFailed([CityRequired()])
+    return city
 
 
 # Направления из справочника по id из формы, в порядке списка. Какого-то id
@@ -605,25 +629,30 @@ async def find_seller_trade_point(
     return trade_point
 
 
-# Точка по id без проверки владельца — для проверки админом (позже ИИ).
-# Нет точки или кривой id из адреса (None) — «точка не найдена»
-async def find_trade_point(
-    session: AsyncSession,
-    trade_point_id: uuid.UUID | None,
-    *,
-    for_update: bool = False,
-    with_details: bool = False,
+# До записи решения город должен оставаться подключённым. FOR SHARE совместим
+# с другими проверками, а смена этапа дождётся конца транзакции.
+async def require_city_for_moderation(session: AsyncSession, city_id: uuid.UUID) -> None:
+    connected = await session.scalar(
+        select(City.id).where(City.id == city_id, connected_city_condition()).with_for_update(read=True)
+    )
+    if connected is None:
+        raise ModerationItemChanged()
+
+
+async def lock_trade_point_for_moderation(
+    session: AsyncSession, trade_point_id: uuid.UUID | None
 ) -> TradePoint:
     if trade_point_id is None:
         raise TradePointNotFound()
-    statement = select(TradePoint).where(TradePoint.id == trade_point_id)
-    if for_update:
-        statement = statement.with_for_update()
-    if with_details:
-        statement = statement.options(*trade_point_details())
-    trade_point = await session.scalar(statement)
+    trade_point = await session.scalar(
+        select(TradePoint)
+        .where(TradePoint.id == trade_point_id)
+        .options(*trade_point_details())
+        .with_for_update()
+    )
     if trade_point is None:
         raise TradePointNotFound()
+    await require_city_for_moderation(session, trade_point.city_id)
     return trade_point
 
 
@@ -653,9 +682,16 @@ def ensure_can_open_trade_point(open_count: int, max_trade_points: int) -> None:
         raise TradePointLimitReached(max_trade_points=max_trade_points)
 
 
-# Товары добавляются только к одобренной точке
+# Точка ждёт, пока подключат её город: проверки нет, покупатели её не видят.
+# Это не статус точки, а следствие этапа города. Город должен быть загружен
+def is_waiting_for_city(trade_point: TradePoint) -> bool:
+    return not is_city_connected(trade_point.city)
+
+
+# Товары добавляются только к одобренной точке в подключённом городе:
+# в неподключённом их некому проверять. Город должен быть загружен
 def can_add_products(trade_point: TradePoint) -> bool:
-    return is_approved(trade_point)
+    return is_approved(trade_point) and not is_waiting_for_city(trade_point)
 
 
 def ensure_can_add_products(trade_point: TradePoint) -> None:

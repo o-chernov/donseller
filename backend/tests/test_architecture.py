@@ -94,7 +94,9 @@ MODULES_DIR = APP_DIR / "modules"
 # Группы модулей. Базовые устойчивы: от них зависят многие, сами они почти
 # ни от кого. Продуктовые — сценарии и страницы. Новый модуль нужно отнести
 # к одной из групп, иначе упадёт test_every_module_has_a_group
-BASE_MODULES = frozenset({"auth", "catalog", "photos", "tariffs"})
+BASE_MODULES = frozenset(
+    {"auth", "catalog", "cities", "photos", "seller_campaigns", "tariffs"}
+)
 PRODUCT_MODULES = frozenset({"management_app", "seller_app", "site"})
 
 # Что из чужого модуля можно импортировать: продуктовому из базового —

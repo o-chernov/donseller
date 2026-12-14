@@ -588,7 +588,9 @@ a:hover {
 }
 
 /* Меню разделов на телефоне: полоса внизу экрана, в пункте иконка
-   и подпись. Высота 64px — удобно нажимать большим пальцем */
+   и подпись. Высота 64px — удобно нажимать большим пальцем. Ширина
+   пункта — по подписи: у админа пять пунктов, «Пользователи» длиннее
+   остальных */
 .account-navigation {
   position: fixed;
   right: 0;
@@ -602,14 +604,14 @@ a:hover {
 
 .account-navigation__link {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   min-width: 0;
   min-height: 64px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -1160,7 +1162,8 @@ a:hover {
 }
 
 .status-badge--paused,
-.status-badge--hidden {
+.status-badge--hidden,
+.status-badge--neutral {
   background: var(--color-neutral-soft);
   color: var(--color-text-secondary);
 }
@@ -2479,14 +2482,14 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   gap: 4px;
 }
 
-/* «Проверка» у админа: вкладки «Точки» и «Товары» с числом записей */
-.moderation-tabs {
+/* Вкладки раздела админа: «Точки» и «Товары» в «Проверке», «Города» и «Акции» в «Городах». Число записей — по желанию */
+.section-tabs {
   display: flex;
   gap: 8px;
   border-bottom: 1px solid var(--color-line);
 }
 
-.moderation-tabs__link {
+.section-tabs__link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -2499,16 +2502,16 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   text-decoration: none;
 }
 
-.moderation-tabs__link:hover {
+.section-tabs__link:hover {
   color: var(--color-text);
 }
 
-.moderation-tabs__link[aria-current="page"] {
+.section-tabs__link[aria-current="page"] {
   border-bottom-color: var(--color-accent);
   color: var(--color-accent-hover);
 }
 
-.moderation-tabs__count {
+.section-tabs__count {
   min-width: 24px;
   padding: 0 8px;
   border-radius: 999px;
@@ -2857,5 +2860,416 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
 
   .users-table__none {
     display: inline;
+  }
+}
+
+
+/* Узкий телефон (до 400px): в «Времени работы» поля времени — второй
+   строкой под днём и «выходным». В одну строку они сжимались до 61px,
+   и «08:00» с значком часов не помещалось */
+@media (max-width: 399px) {
+  .hours-grid__day {
+    grid-template-columns: 28px minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas:
+      "name closed closed closed"
+      ". opens dash closes";
+    row-gap: 4px;
+  }
+
+  .hours-grid__name {
+    grid-area: name;
+  }
+
+  .hours-grid__closed {
+    grid-area: closed;
+  }
+
+  .hours-grid__day > input:nth-of-type(1) {
+    grid-area: opens;
+  }
+
+  .hours-grid__dash {
+    grid-area: dash;
+  }
+
+  .hours-grid__day > input:nth-of-type(2) {
+    grid-area: closes;
+  }
+
+  .account-navigation__link {
+    font-size: 11px;
+  }
+}
+
+/* Пояснение администрации для людей: пауза акции на лендинге и в кабинете.
+   Один вид для всех таких текстов (site/templates/admin_note.html) */
+.admin-note {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--color-warning);
+  border-radius: var(--radius-control);
+  background: var(--color-warning-background);
+}
+
+.admin-note__title {
+  font-weight: 700;
+}
+
+.admin-note__text {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* Значок акции у точки: подсказка при наведении, на телефоне — по нажатию */
+.campaign-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* Лендинг города */
+.landing-columns {
+  display: grid;
+  gap: 16px;
+  margin-top: 32px;
+}
+
+/* align-content: start — в соседней колонке текста больше, а пункты этой
+   не должны растягиваться на её высоту */
+.landing-section {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.landing-campaign {
+  max-width: 720px;
+  margin-top: 16px;
+  border-color: var(--color-accent);
+}
+
+/* Пометка админу над подготовленной акцией — вплотную к своему блоку */
+.landing-note {
+  max-width: 720px;
+  margin-top: 24px;
+}
+
+.landing-note + .landing-campaign {
+  margin-top: 8px;
+}
+
+.landing-section__title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.landing-section__text {
+  color: var(--color-text-secondary);
+}
+
+.hero .landing-section__text {
+  margin-top: 16px;
+}
+
+.landing-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.landing-campaign__count {
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.landing-campaign__lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  font-weight: 600;
+}
+
+/* Главная: список городов, когда их несколько */
+.home-cities {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-cities__link {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.home-cities__date {
+  color: var(--color-text-secondary);
+}
+
+/* Разделы админа «Города» и «Каталог» */
+.back-link {
+  justify-self: start;
+  font-weight: 600;
+}
+
+.section-title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.city-list,
+.campaign-list,
+.award-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.city-row,
+.city-section,
+.campaign-card,
+.danger-zone {
+  display: grid;
+  gap: 10px;
+}
+
+.city-row__head,
+.city-section__head,
+.campaign-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.city-row__name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.city-row__meta,
+.city-row__campaign,
+.campaign-card__meta,
+.campaign-card__note {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.city-section__actions,
+.campaign-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.city-section__link {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.campaign-card__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.campaign-card__count {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.campaign-card__benefits,
+.campaign-card__cities,
+.places-summary,
+.direction-stats {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.danger-zone {
+  border-color: var(--color-error);
+}
+
+.places-form {
+  gap: 12px;
+}
+
+/* Кнопки форм раздела «Города» — по ширине подписи, а не на всю карточку */
+.city-details > .button,
+.places-form > .button,
+.campaign-card > .button,
+.form--flush > .places-grid + .form__note + .button {
+  justify-self: start;
+}
+
+/* Подпись в две строки («Строительство и ремонт») не сдвигает поле:
+   поля одного ряда стоят на одной линии */
+.places-field {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+}
+
+.places-field > .form-field__label {
+  align-self: end;
+}
+
+.places-field__taken {
+  color: var(--color-text-hint);
+  font-size: 14px;
+}
+
+.places-split summary {
+  color: var(--color-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.places-split[open] summary {
+  margin-bottom: 8px;
+}
+
+.places-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.award-list {
+  gap: 0;
+}
+
+.award-list__row {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.award-list__row:first-child {
+  border-top: 0;
+}
+
+.award-list__name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.award-list__meta {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* Выбор стратегии акции: карточки одна под другой — у каждой длинное
+   пояснение */
+.option-choice__options.option-choice__options--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* «До каталога» в «Моей точке»: товары по направлениям и акции города */
+.catalog-progress {
+  display: grid;
+  gap: 12px;
+}
+
+.direction-progress {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.direction-progress__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+
+.direction-progress__name {
+  overflow-wrap: anywhere;
+}
+
+.direction-progress__count {
+  color: var(--color-text-secondary);
+  font-weight: 700;
+}
+
+.direction-progress__row--reached .direction-progress__count {
+  color: var(--color-success);
+}
+
+.direction-progress__bar {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--color-accent);
+}
+
+.catalog-progress__campaign {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line);
+}
+
+.catalog-progress__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.catalog-progress__awarded {
+  color: var(--color-success);
+  font-weight: 700;
+}
+
+.catalog-progress__places,
+.catalog-progress__benefits {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (min-width: 768px) {
+  .landing-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .award-list__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 12px;
   }
 }

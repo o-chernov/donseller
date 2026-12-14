@@ -1,0 +1,258 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import error_text, field_error, invalid_attributes, plural %}
+{% from "cities/templates/city_names.html" import city_stage_name, city_stage_hint %}
+{% from "seller_campaigns/templates/campaign_names.html" import campaign_state_name, places_line_name, award_strategy_name %}
+{% set page_title = page.name %}
+{% set wide_content = true %}
+
+{# Страница города в админке: этап, дата и ссылки, акции для продавцов
+   с местами, кто получил место, активные точки по направлениям. Всё, что
+   меняет сайт для людей, — через окно подтверждения (popover, без
+   JavaScript): там написано, что произойдёт. page — CityPage из сервиса #}
+
+{# Поля мест: «любое направление» и по направлениям — в раскрывающемся
+   блоке. Пустое поле — строки нет. lines — строки акции (PlacesLine) или
+   пусто для новой, prefix — уникальная часть id полей на странице #}
+{% macro places_fields(lines, categories, prefix) -%}
+  {%- set by_category = {} %}
+  {%- for line in lines %}{% set _ = by_category.update({line.category_id: line}) %}{% endfor %}
+  {%- set any_line = by_category.get(none) %}
+  <div class="places-field">
+    <label class="form-field__label" for="{{ prefix }}-any">Любое направление</label>
+    <input class="form-field__input form-field__input--short" id="{{ prefix }}-any" name="places_any" type="number" min="0" max="{{ page.places_count_max }}" inputmode="numeric" value="{{ any_line.total if any_line else '' }}" />
+    {% if any_line and any_line.taken %}<span class="places-field__taken">занято {{ any_line.taken }}</span>{% endif %}
+  </div>
+  {%- set split = lines | selectattr("category_id") | list %}
+  <details class="places-split"{% if split %} open{% endif %}>
+    <summary>Разделить по направлениям</summary>
+    <p class="form-field__hint">Своя строка — места только для этого направления. Кончились — точка займёт место из «любого направления», если оно есть.</p>
+    <div class="places-grid">
+      {% for category in categories %}
+        {%- set line = by_category.get(category.id) %}
+        <div class="places-field">
+          <label class="form-field__label" for="{{ prefix }}-{{ category.id }}">{{ category.name }}</label>
+          <input class="form-field__input form-field__input--short" id="{{ prefix }}-{{ category.id }}" name="places_{{ category.id }}" type="number" min="0" max="{{ page.places_count_max }}" inputmode="numeric" value="{{ line.total if line else '' }}" />
+          {% if line and line.taken %}<span class="places-field__taken">занято {{ line.taken }}</span>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+{%- endmacro %}
+
+{# Кнопка с окном подтверждения: видимая кнопка только открывает окно,
+   форму отправляет кнопка в окне #}
+{% macro confirm_button(dialog_id, label, title, text, action, submit_label, danger=false) -%}
+  <button class="button {{ 'button--danger-outline' if danger else 'button--secondary' }} button--small" type="button" popovertarget="{{ dialog_id }}">{{ label }}</button>
+  <div class="dialog" id="{{ dialog_id }}" popover role="dialog" aria-labelledby="{{ dialog_id }}-title">
+    <form class="dialog__form" method="post" action="{{ action }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <h2 class="dialog__title" id="{{ dialog_id }}-title">{{ title }}</h2>
+      <p class="dialog__text">{{ text }}</p>
+      {{ caller() if caller else "" }}
+      <div class="dialog__actions">
+        <button class="button {{ 'button--danger' if danger else 'button--primary' }}" type="submit">{{ submit_label }}</button>
+        <button class="button button--secondary" type="button" popovertarget="{{ dialog_id }}" popovertargetaction="hide">Отмена</button>
+      </div>
+    </form>
+  </div>
+{%- endmacro %}
+
+{% block notices %}
+  {{ super() }}
+  {% if notice == "stage_changed" %}
+    <p class="notice notice--success" role="status">Этап изменён.</p>
+  {% elif notice == "details_saved" %}
+    <p class="notice notice--success" role="status">Дата и ссылки сохранены.</p>
+  {% elif notice == "campaign_connected" %}
+    <p class="notice notice--success" role="status">Акция подключена. Места начнут раздаваться после «Начать раздачу».</p>
+  {% elif notice == "places_saved" %}
+    <p class="notice notice--success" role="status">Места сохранены.</p>
+  {% elif notice == "campaign_started" %}
+    <p class="notice notice--success" role="status">Раздача началась. Места выдаются раз в минуту.</p>
+  {% elif notice == "campaign_paused" %}
+    <p class="notice notice--success" role="status">Раздача на паузе. Продавцы видят пояснение на лендинге и в кабинете.</p>
+  {% elif notice == "pause_note_saved" %}
+    <p class="notice notice--success" role="status">Пояснение сохранено. Продавцы видят его на лендинге и в кабинете.</p>
+  {% elif notice == "campaign_continued" %}
+    <p class="notice notice--success" role="status">Раздача продолжается.</p>
+  {% elif notice == "campaign_finished" %}
+    <p class="notice notice--success" role="status">Акция в городе завершена. Выданные места остаются.</p>
+  {% elif notice == "campaign_removed" %}
+    <p class="notice notice--success" role="status">Акция убрана из города.</p>
+  {% endif %}
+  {% for error in form_errors %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  {% set city_path = "/account/cities/" ~ page.id %}
+  <a class="back-link" href="/account/cities">← Все города</a>
+
+  <section class="panel city-section" aria-labelledby="stage-title">
+    <div class="city-section__head">
+      <h2 class="panel__title" id="stage-title">Этап</h2>
+      <span class="status-badge status-badge--{{ 'approved' if page.is_connected else 'neutral' }}">{{ city_stage_name(page.stage) }}</span>
+    </div>
+    <p class="panel__text">{{ city_stage_hint(page.stage) }}.</p>
+    <div class="city-section__actions">
+      {% if page.is_connected %}
+        {% call confirm_button("stage-soon", "Вернуть в «Скоро»", "Вернуть " ~ page.name ~ " в «Скоро»?", "Лендинг закроется, точки города перестанут попадать в «Проверку» и не получат новых мест. Выданные места останутся.", city_path ~ "/stage", "Вернуть в «Скоро»", danger=true) %}
+          <input type="hidden" name="stage" value="soon" />
+        {% endcall %}
+      {% else %}
+        {% call confirm_button("stage-recruiting", "Начать набор", "Начать набор " ~ page.prepositional_name ~ "?", "Лендинг donseller.ru/" ~ page.slug ~ " откроется всем, главная поведёт на него. Точки города перестанут ждать (сейчас их " ~ page.points_count ~ "): новые и изменённые уйдут в «Проверку». Места в акциях раздаются отдельной кнопкой.", city_path ~ "/stage", "Начать набор") %}
+          <input type="hidden" name="stage" value="recruiting" />
+        {% endcall %}
+      {% endif %}
+      <a class="city-section__link" href="/{{ page.slug }}">donseller.ru/{{ page.slug }}</a>
+    </div>
+    {% if not page.is_connected %}
+      <p class="form-field__hint">Пока город в «Скоро», лендинг видите только вы.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel city-section" aria-labelledby="details-title">
+    <h2 class="panel__title" id="details-title">Дата и ссылки</h2>
+    <form class="form form--flush city-details" method="post" action="{{ city_path }}/details">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div class="form-field">
+        <label class="form-field__label" for="opening_date">Дата открытия <span class="form-field__optional">(необязательно)</span></label>
+        <input class="form-field__input form-field__input--short" id="opening_date" name="opening_date" type="date" value="{{ page.details.opening_date }}" aria-describedby="opening_date-hint{% if field_errors.opening_date %} opening_date-error{% endif %}"{% if field_errors.opening_date %} aria-invalid="true"{% endif %} />
+        <p class="form-field__hint" id="opening_date-hint">Видна на лендинге. Прошла — лендинг пишет «Скоро открытие».</p>
+        {{ field_error(field_errors, "opening_date") }}
+      </div>
+      <div class="form-field">
+        <label class="form-field__label" for="vk_url">Группа ВКонтакте <span class="form-field__optional">(необязательно)</span></label>
+        <input class="form-field__input" id="vk_url" name="vk_url" type="text" inputmode="url" autocomplete="off" maxlength="200" placeholder="vk.com/donseller_gorlovka" value="{{ page.details.vk_url }}"{{ invalid_attributes(field_errors, "vk_url") }} />
+        {{ field_error(field_errors, "vk_url") }}
+      </div>
+      <div class="form-field">
+        <label class="form-field__label" for="max_url">Канал MAX <span class="form-field__optional">(необязательно)</span></label>
+        <input class="form-field__input" id="max_url" name="max_url" type="text" inputmode="url" autocomplete="off" maxlength="200" placeholder="max.ru/donseller_gorlovka" value="{{ page.details.max_url }}"{{ invalid_attributes(field_errors, "max_url") }} />
+        {{ field_error(field_errors, "max_url") }}
+      </div>
+      <p class="form__note">Нет ссылки — нет кнопки на лендинге.</p>
+      <button class="button button--primary" type="submit">Сохранить</button>
+    </form>
+  </section>
+
+  <section class="city-section" aria-labelledby="campaigns-title">
+    <h2 class="section-title" id="campaigns-title">Акции в городе</h2>
+    {% for campaign in page.campaigns %}
+      {% set run_path = city_path ~ "/campaigns/" ~ campaign.run_id %}
+      <article class="panel campaign-card" id="run-{{ campaign.run_id }}">
+        <div class="campaign-card__head">
+          <h3 class="campaign-card__title">«{{ campaign.title }}»</h3>
+          <span class="status-badge status-badge--{{ {'prepared': 'pending', 'running': 'approved', 'paused': 'paused', 'finished': 'neutral'}[campaign.state] }}">{{ campaign_state_name(campaign.state) }}</span>
+          <span class="campaign-card__count">занято {{ campaign.taken }} из {{ campaign.total }}</span>
+        </div>
+        <p class="campaign-card__meta">{{ award_strategy_name(campaign.award_strategy) }}{% if campaign.pro_months %} · Pro на {{ campaign.pro_months }} {{ plural(campaign.pro_months, "месяц", "месяца", "месяцев") }}{% endif %}</p>
+        {% if campaign.state == "paused" %}
+          <p class="campaign-card__note">Пояснение для продавцов: {{ campaign.pause_note or "без пояснения" }}</p>
+        {% endif %}
+        {% if campaign.state == "finished" %}
+          <ul class="places-summary">
+            {% for line in campaign.lines %}
+              <li>{{ places_line_name(line) }}: занято {{ line.taken }} из {{ line.total }}</li>
+            {% endfor %}
+          </ul>
+          <p class="form-field__hint">Завершена {{ campaign.finished_at | display_datetime }}. Выданные места остаются за продавцами.</p>
+        {% else %}
+          <form class="form form--flush places-form" method="post" action="{{ run_path }}/places">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            {{ places_fields(campaign.lines, page.categories, "run-" ~ loop.index) }}
+            <button class="button button--secondary button--small" type="submit">Сохранить места</button>
+          </form>
+          <div class="campaign-card__actions">
+            {% if campaign.state == "prepared" %}
+              {% if page.is_connected %}
+                {% set planned = page.planned_awards.get(campaign.run_id, 0) %}
+                {% if planned %}
+                  {% set start_text = "Уже подходят: " ~ planned ~ " " ~ plural(planned, "точка", "точки", "точек") ~ ". Они получат места в течение минуты, им уйдут письма. Забрать место будет нельзя." %}
+                {% else %}
+                  {% set start_text = "Пока не подходит ни одна точка. Места начнут выдаваться, когда точки наберут порог товаров; каждому уйдёт письмо. Забрать место будет нельзя." %}
+                {% endif %}
+                {% call confirm_button("start-" ~ loop.index, "Начать раздачу", "Начать раздачу мест «" ~ campaign.title ~ "»?", start_text, run_path ~ "/start", "Начать раздачу") %}{% endcall %}
+              {% else %}
+                <p class="form-field__hint">Начать раздачу можно, когда город в «Наборе».</p>
+              {% endif %}
+              {% call confirm_button("remove-" ~ loop.index, "Убрать из города", "Убрать «" ~ campaign.title ~ "» из города?", "Раздача не начиналась, мест никто не получил. Акция останется в списке акций.", run_path ~ "/remove", "Убрать", danger=true) %}{% endcall %}
+            {% elif campaign.state == "running" %}
+              {% call confirm_button("pause-" ~ loop.index, "Приостановить", "Приостановить раздачу «" ~ campaign.title ~ "»?", "Новые места не выдаются, занятые остаются. Продавцы увидят на лендинге и в кабинете «Раздача мест приостановлена» и ваше пояснение.", run_path ~ "/pause", "Приостановить") %}
+                <div class="form-field">
+                  <label class="form-field__label" for="pause-note-{{ loop.index }}">Пояснение для продавцов <span class="form-field__optional">(необязательно)</span></label>
+                  <textarea class="form-field__input form-field__textarea" id="pause-note-{{ loop.index }}" name="note" maxlength="{{ page.pause_note_max_length }}" rows="3" placeholder="Раздачу продолжим 15 января"></textarea>
+                </div>
+              {% endcall %}
+            {% elif campaign.state == "paused" %}
+              {% call confirm_button("continue-" ~ loop.index, "Продолжить", "Продолжить раздачу «" ~ campaign.title ~ "»?", "Места снова начнут выдаваться, пояснение к паузе пропадёт.", run_path ~ "/continue", "Продолжить") %}{% endcall %}
+              {% call confirm_button("note-" ~ loop.index, "Изменить пояснение", "Пояснение к паузе «" ~ campaign.title ~ "»", "Продавцы видят его на лендинге и в кабинете. Пустое — останется только «Раздача мест приостановлена».", run_path ~ "/pause-note", "Сохранить") %}
+                <div class="form-field">
+                  <label class="form-field__label" for="pause-note-edit-{{ loop.index }}">Пояснение для продавцов <span class="form-field__optional">(необязательно)</span></label>
+                  <textarea class="form-field__input form-field__textarea" id="pause-note-edit-{{ loop.index }}" name="note" maxlength="{{ page.pause_note_max_length }}" rows="3">{{ campaign.pause_note or "" }}</textarea>
+                </div>
+              {% endcall %}
+            {% endif %}
+            {% if campaign.state in ("running", "paused") %}
+              {% call confirm_button("finish-" ~ loop.index, "Завершить", "Завершить «" ~ campaign.title ~ "» в городе навсегда?", "Новых мест не будет, вернуть акцию в этом городе нельзя. Выданные места останутся. Остановить на время — «Приостановить».", run_path ~ "/finish", "Завершить навсегда", danger=true) %}{% endcall %}
+            {% endif %}
+          </div>
+        {% endif %}
+      </article>
+    {% endfor %}
+
+    {% if page.available_campaigns %}
+      <article class="panel campaign-card">
+        <h3 class="campaign-card__title">Подключить акцию</h3>
+        <form class="form form--flush places-form" method="post" action="{{ city_path }}/campaigns">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <div class="form-field">
+            <label class="form-field__label" for="campaign_id">Акция</label>
+            <select class="form-field__input" id="campaign_id" name="campaign_id" required>
+              <option value="" selected disabled>Выберите акцию</option>
+              {% for option in page.available_campaigns %}
+                <option value="{{ option.id }}">{{ option.title }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {{ places_fields([], page.categories, "new") }}
+          <p class="form__note">Акция будет подготовлена: места начнут раздаваться после кнопки «Начать раздачу».</p>
+          <button class="button button--primary button--small" type="submit">Подключить</button>
+        </form>
+      </article>
+    {% elif not page.campaigns %}
+      <p class="panel__text">Акций пока нет. Создайте акцию во вкладке «<a href="/account/cities/campaigns">Акции</a>».</p>
+    {% endif %}
+  </section>
+
+  {% if page.awards %}
+    <section class="panel city-section" aria-labelledby="awards-title">
+      <h2 class="panel__title" id="awards-title">Кто получил место</h2>
+      <ul class="award-list">
+        {% for award in page.awards %}
+          <li class="award-list__row">
+            <span class="award-list__name">{{ award.trade_point_name or "Точка удалена" }}</span>
+            <span class="award-list__meta">«{{ award.campaign_title }}» · {{ award.places_name or "Любое направление" }} · {{ award.seller_email }} · {{ award.awarded_at | display_datetime }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if page.is_connected %}
+    <section class="panel city-section" aria-labelledby="directions-title">
+      <h2 class="panel__title" id="directions-title">Активные точки</h2>
+      {% if page.directions %}
+        <ul class="direction-stats">
+          {% for direction in page.directions %}
+            <li>{{ direction.category_name }}: {{ direction.active_count }} из {{ direction.approved_count }}</li>
+          {% endfor %}
+        </ul>
+        <p class="form-field__hint">Активные из одобренных: сколько точек набрали порог товаров в направлении.</p>
+      {% else %}
+        <p class="panel__text">Одобренных точек пока нет.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

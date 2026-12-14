@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.identifiers import parse_uuid
 from app.core.show_more import normalize_shown
 from app.core.text_input import clean_single_line, search_key
-from app.modules.catalog.domain.city import find_city_name
+from app.modules.catalog.domain.active_trade_point import (
+    DirectionProgress,
+    find_direction_progress,
+)
 from app.modules.catalog.domain.errors import ProductNotFound
 from app.modules.catalog.domain.legal_status import LegalStatus
 from app.modules.catalog.domain.moderation import ModeratedItemKind, ModerationStatus
@@ -37,14 +40,24 @@ from app.modules.catalog.domain.product import (
 from app.modules.catalog.domain.product_category import CategoryOption, list_category_options
 from app.modules.catalog.domain.trade_point import (
     PaymentMethod,
+    TradePoint,
     TradePointKind,
     can_add_products,
     can_open_trade_point,
     count_seller_trade_points,
     find_first_trade_point_id,
     find_seller_trade_point,
+    is_waiting_for_city,
 )
 from app.modules.photos.domain.photo import PhotoView, photo_view
+from app.modules.seller_campaigns.domain.campaign_award import find_campaigns_with_inn
+from app.modules.seller_campaigns.domain.campaign_summary import (
+    CampaignSummary,
+    PlacesLine,
+    SellerAward,
+    find_public_campaigns,
+    find_seller_awards,
+)
 from app.modules.tariffs.domain.tariff import find_seller_tariff
 
 # «Моя точка»: шапка точки, фильтр и товары, быстрые действия в строке товара
@@ -139,6 +152,11 @@ class TradePointCard:
     category_names: tuple[str, ...]
     kind: TradePointKind
     city_name: str
+    # «в Горловке» — для текстов об ожидании города и об акциях
+    city_prepositional_name: str
+    # Город ещё не подключён: точка ждёт — не попадает в «Проверку»,
+    # товары добавить нельзя
+    is_waiting_for_city: bool
     address: str | None
     location_details: str | None
     opening_hours: WeeklyHours
@@ -152,6 +170,9 @@ class TradePointCard:
     moderation_requested_at: datetime
     # Причина отказа, если точка отклонена и решение есть в журнале
     rejection: RejectionNotice | None
+    # Места продавца в акциях — значки у точки. Место — за продавцом,
+    # поэтому значок виден у каждой его точки
+    badges: tuple[SellerAward, ...]
 
 
 # Строка товара в списке
@@ -177,10 +198,52 @@ class ProductRow:
     updated_at: datetime
 
 
+# Акция в городе точки — как её видит продавец
+@dataclass(frozen=True)
+class CampaignProgress:
+    campaign: CampaignSummary
+    # Строки мест, которые подходят точке: её направления и «любое»
+    lines: tuple[PlacesLine, ...]
+    # Место продавца в этой акции (в любом городе): что обещано при выдаче
+    award: SellerAward | None
+    # Место на ИНН точки уже у другого аккаунта: одно место — на один ИНН
+    is_inn_taken: bool
+
+    @property
+    def left(self) -> int:
+        return sum(line.left for line in self.lines)
+
+
+# Путь точки к каталогу: товары по направлениям и акции города. Только
+# у одобренной точки в подключённом городе — у остальных своя плашка
+@dataclass(frozen=True)
+class CatalogProgress:
+    directions: tuple[DirectionProgress, ...]
+    campaigns: tuple[CampaignProgress, ...]
+    # Без ИНН место не выдаётся: одно место — на один ИНН
+    has_inn: bool
+
+    # Активна — набрала порог хотя бы в одном направлении
+    @property
+    def is_active(self) -> bool:
+        return any(direction.is_reached for direction in self.directions)
+
+    # Порог направлений точки: одинаковый у всех или «от и до»
+    @property
+    def min_threshold(self) -> int:
+        return min((direction.activity_threshold for direction in self.directions), default=0)
+
+    @property
+    def max_threshold(self) -> int:
+        return max((direction.activity_threshold for direction in self.directions), default=0)
+
+
 @dataclass(frozen=True)
 class TradePointPage:
     trade_point: TradePointCard
     can_add_products: bool
+    # None — точка не одобрена или ждёт город
+    catalog_progress: CatalogProgress | None
     # Можно ли открыть ещё одну точку — иначе у кнопки замок «Pro»
     can_open_another_trade_point: bool
     max_trade_points: int
@@ -193,6 +256,37 @@ class TradePointPage:
     rejected_products_count: int
     categories: tuple[CategoryOption, ...]
     filters: ProductFilters
+
+
+async def _catalog_progress(
+    session: AsyncSession, trade_point: TradePoint, awards: tuple[SellerAward, ...]
+) -> CatalogProgress:
+    category_ids = [category.id for category in trade_point.categories]
+    award_by_campaign = {award.campaign_id: award for award in awards}
+    campaigns = await find_public_campaigns(session, trade_point.city_id)
+    campaigns_with_inn = (
+        await find_campaigns_with_inn(
+            session, trade_point.inn, [campaign.campaign_id for campaign in campaigns]
+        )
+        if trade_point.inn is not None
+        else frozenset()
+    )
+    return CatalogProgress(
+        directions=await find_direction_progress(session, trade_point),
+        campaigns=tuple(
+            CampaignProgress(
+                campaign=campaign,
+                lines=campaign.lines_for(category_ids),
+                award=award_by_campaign.get(campaign.campaign_id),
+                is_inn_taken=(
+                    campaign.campaign_id not in award_by_campaign
+                    and campaign.campaign_id in campaigns_with_inn
+                ),
+            )
+            for campaign in campaigns
+        ),
+        has_inn=trade_point.inn is not None,
+    )
 
 
 # Главная точка продавца — первая открытая. С несколькими точками (Pro)
@@ -258,6 +352,12 @@ async def load_trade_point_page(
         ],
     )
     total_products = await count_point_products(session, trade_point.id)
+    awards = await find_seller_awards(session, seller_id)
+    catalog_progress = None
+    if trade_point.moderation_status == ModerationStatus.APPROVED and not is_waiting_for_city(
+        trade_point
+    ):
+        catalog_progress = await _catalog_progress(session, trade_point, awards)
     rejected_products_count = (
         await count_point_products(session, trade_point.id, ModerationStatus.REJECTED)
         if total_products
@@ -273,7 +373,9 @@ async def load_trade_point_page(
             slug=trade_point.slug,
             category_names=tuple(category.name for category in trade_point.categories),
             kind=trade_point.kind,
-            city_name=await find_city_name(session, trade_point.city_id) or "",
+            city_name=trade_point.city.name,
+            city_prepositional_name=trade_point.city.prepositional_name,
+            is_waiting_for_city=is_waiting_for_city(trade_point),
             address=trade_point.address,
             location_details=trade_point.location_details,
             opening_hours=WeeklyHours.from_json(trade_point.opening_hours),
@@ -285,8 +387,10 @@ async def load_trade_point_page(
             moderation_status=trade_point.moderation_status,
             moderation_requested_at=trade_point.moderation_requested_at,
             rejection=trade_point_rejection,
+            badges=awards,
         ),
         can_add_products=can_add_products(trade_point),
+        catalog_progress=catalog_progress,
         can_open_another_trade_point=can_open_trade_point(open_count, tariff.limits.max_trade_points),
         max_trade_points=tariff.limits.max_trade_points,
         products=tuple(

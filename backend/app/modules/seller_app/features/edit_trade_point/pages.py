@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
+from app.core.form_values import form_text
 from app.core.identifiers import parse_uuid
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import SellerDep
@@ -21,7 +22,6 @@ from app.modules.seller_app.features.edit_trade_point.service import (
 )
 from app.modules.seller_app.form_input import (
     avatar_field,
-    form_text,
     photo_field,
     trade_point_form_choices,
     trade_point_input_from_form,

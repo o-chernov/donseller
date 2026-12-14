@@ -5,7 +5,6 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.catalog.domain.city import CityOption, ensure_city_exists, list_city_options
 from app.modules.catalog.domain.errors import TradePointNotFound
 from app.modules.catalog.domain.moderation import ModeratedItemKind, ModerationStatus
 from app.modules.catalog.domain.moderation_decision import RejectionNotice, find_rejection_notice
@@ -23,9 +22,11 @@ from app.modules.catalog.domain.trade_point import (
     ensure_slug_free,
     find_seller_trade_point,
     find_trade_point_categories,
+    find_trade_point_city,
     parse_trade_point_input,
     trade_point_input_from,
 )
+from app.modules.cities.domain.city import CityOption, list_city_options
 from app.modules.seller_app.domain.photo_limits import find_photo_limits
 
 # Изменить точку: та же форма, что при создании. Правка текста, ссылки,
@@ -92,7 +93,7 @@ async def update_trade_point(
     own_id = trade_point.id
     photo_limits = await find_photo_limits(session, seller_id)
     fields = parse_trade_point_input(raw, photo_limits.trade_point)
-    await ensure_city_exists(session, fields.city_id)
+    city = await find_trade_point_city(session, fields.city_id)
     categories = await find_trade_point_categories(session, fields.category_ids)
     photos = await find_photos_to_place(session, seller_id, fields.photo_ids)
     avatar = await find_avatar_to_place(session, seller_id, fields.avatar_photo_id)
@@ -105,7 +106,7 @@ async def update_trade_point(
         # причина другая — ошибка идёт дальше
         async with session.begin_nested():
             sent_to_moderation = apply_trade_point_fields(
-                trade_point, fields, categories, photos, avatar, now
+                trade_point, fields, city, categories, photos, avatar, now
             )
     except IntegrityError:
         await ensure_slug_free(session, fields.slug, except_trade_point_id=own_id)

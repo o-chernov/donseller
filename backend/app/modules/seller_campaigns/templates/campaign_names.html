@@ -1,0 +1,43 @@
+{# Акции для продавцов — тексты для людей: стратегии, состояния акции
+   в городе, условие получения места. Бэкенд хранит коды, текст — здесь.
+   Новая стратегия — её название, пояснение и условие здесь, тест сверяет #}
+
+{# Название стратегии в списке админа #}
+{% macro award_strategy_name(strategy) -%}
+  {%- if strategy == "first_active_trade_points" -%}
+    Первым активным точкам
+  {%- endif -%}
+{%- endmacro %}
+
+{# Пояснение к стратегии в форме админа #}
+{% macro award_strategy_hint(strategy) -%}
+  {%- if strategy == "first_active_trade_points" -%}
+    Место получает точка, которая прошла проверку и набрала порог товаров в своём направлении. Если желающих больше, чем мест, раньше тот, кто раньше открыл точку
+  {%- endif -%}
+{%- endmacro %}
+
+{# Когда закрепляется место — для лендинга и кабинета. min_threshold
+   и max_threshold — порог направлений: одинаковый у всех или «от и до» #}
+{% macro award_strategy_condition(strategy, min_threshold, max_threshold) -%}
+  {%- if strategy == "first_active_trade_points" -%}
+    Место закрепляется за продавцом, когда его точка прошла проверку и набрала {% if min_threshold == max_threshold %}{{ min_threshold }}{% else %}от {{ min_threshold }} до {{ max_threshold }}{% endif %} товаров с фото в своём направлении
+  {%- endif -%}
+{%- endmacro %}
+
+{# Состояние акции в городе #}
+{% macro campaign_state_name(state) -%}
+  {%- if state == "prepared" -%}
+    подготовлена
+  {%- elif state == "running" -%}
+    раздаём места
+  {%- elif state == "paused" -%}
+    на паузе
+  {%- elif state == "finished" -%}
+    завершена
+  {%- endif -%}
+{%- endmacro %}
+
+{# Строка мест: направление или «любое направление» #}
+{% macro places_line_name(line) -%}
+  {{ line.category_name if line.category_id else "Любое направление" }}
+{%- endmacro %}

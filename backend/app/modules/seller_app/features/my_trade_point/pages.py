@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError
+from app.core.form_values import FormValues, form_text
 from app.core.identifiers import parse_uuid
 from app.core.templating import DISPLAY_TIMEZONE, render_form_page
 from app.modules.auth.dependencies import SellerDep
@@ -26,7 +27,6 @@ from app.modules.seller_app.features.my_trade_point.service import (
     load_trade_point_page,
     parse_filters,
 )
-from app.modules.seller_app.form_input import FormValues, form_text
 
 TRADE_POINT_TEMPLATE = "seller_app/features/my_trade_point/trade_point.html"
 NO_TRADE_POINT_TEMPLATE = "seller_app/features/my_trade_point/no_trade_point.html"

@@ -1,6 +1,6 @@
 {% extends "site/templates/account_layout.html" %}
 {% from "site/templates/icons.html" import icon %}
-{% from "site/templates/messages.html" import error_text %}
+{% from "site/templates/messages.html" import error_text, plural %}
 {% from "catalog/templates/catalog_names.html" import trade_point_kind_name, price_with_unit, legal_status_name %}
 {% from "catalog/templates/rejection_reasons.html" import rejection_reason_name %}
 {% from "photos/templates/photo_gallery.html" import photo_alt, photo_link %}
@@ -58,6 +58,8 @@
     название
   {%- elif field == "slug" -%}
     ссылка
+  {%- elif field == "city" -%}
+    город
   {%- elif field == "categories" -%}
     направления
   {%- elif field == "legal_status" -%}
@@ -95,8 +97,10 @@
       {%- endif %}
       {% if check.changed_fields -%}
         Изменилось: {% for field in check.changed_fields %}{{ content_field_name(field) }}{% if not loop.last %}, {% endif %}{% endfor %}.
-      {%- else -%}
+      {%- elif check.is_complete -%}
         Текст и фото не изменились.
+      {%- else -%}
+        Из записанного в прошлой проверке ничего не изменилось.
       {%- endif %}
     </p>
   {%- endif %}
@@ -173,10 +177,15 @@
 {% endblock %}
 
 {% block section %}
-  <nav class="moderation-tabs" aria-label="Что проверять">
-    <a class="moderation-tabs__link" href="/account/moderation"{% if tab == "trade_point" %} aria-current="page"{% endif %}>Точки <span class="moderation-tabs__count">{{ queue.counts.trade_points }}</span></a>
-    <a class="moderation-tabs__link" href="/account/moderation/products"{% if tab == "product" %} aria-current="page"{% endif %}>Товары <span class="moderation-tabs__count">{{ queue.counts.products }}</span></a>
+  <nav class="section-tabs" aria-label="Что проверять">
+    <a class="section-tabs__link" href="/account/moderation"{% if tab == "trade_point" %} aria-current="page"{% endif %}>Точки <span class="section-tabs__count">{{ queue.counts.trade_points }}</span></a>
+    <a class="section-tabs__link" href="/account/moderation/products"{% if tab == "product" %} aria-current="page"{% endif %}>Товары <span class="section-tabs__count">{{ queue.counts.products }}</span></a>
   </nav>
+
+  {% set waiting = queue.counts.trade_points_waiting_for_city %}
+  {% if tab == "trade_point" and waiting %}
+    <p class="account__lead">Ещё {{ waiting }} {{ plural(waiting, "точка ждёт", "точки ждут", "точек ждут") }} подключения города — в очередь они попадут после «Начать набор» в <a href="/account/cities">«Городах»</a>.</p>
+  {% endif %}
 
   {% if queue.items %}
     <p class="account__lead">Сначала те, что ждут дольше. Показано: {{ queue.items | length }}.</p>

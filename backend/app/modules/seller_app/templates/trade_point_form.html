@@ -82,12 +82,21 @@
     <div class="form-row">
       <div class="form-field">
         <label class="form-field__label" for="city_id">Город</label>
-        <select class="form-field__input" id="city_id" name="city_id" required{{ invalid_attributes(field_errors, "city_id") }}>
+        {# Города двумя группами: где уже принимаем продавцов и где точка
+           подождёт — на проверку она уйдёт, когда город подключим #}
+        {% set connected_cities = cities | selectattr("is_connected") | list %}
+        {% set waiting_cities = cities | rejectattr("is_connected") | list %}
+        <select class="form-field__input" id="city_id" name="city_id" required aria-describedby="city_id-hint{% if field_errors.city_id %} city_id-error{% endif %}"{% if field_errors.city_id %} aria-invalid="true"{% endif %}>
           <option value=""{% if not values.city_id %} selected{% endif %} disabled>Выберите город</option>
-          {% for city in cities %}
-            <option value="{{ city.id }}"{% if values.city_id == city.id | string %} selected{% endif %}>{{ city.name }}</option>
+          {% for group_label, group in [("Принимаем продавцов", connected_cities), ("Скоро — точка подождёт", waiting_cities)] if group %}
+            <optgroup label="{{ group_label }}">
+              {% for city in group %}
+                <option value="{{ city.id }}"{% if values.city_id == city.id | string %} selected{% endif %}>{{ city.name }}</option>
+              {% endfor %}
+            </optgroup>
           {% endfor %}
         </select>
+        <p class="form-field__hint" id="city_id-hint">В городе из «Скоро» точка подождёт: на проверку она уйдёт, когда мы подключим город.</p>
         {{ field_error(field_errors, "city_id") }}
       </div>
       {# Адрес обязателен, кроме «без точки, из дома»: правило проверяет сервер,

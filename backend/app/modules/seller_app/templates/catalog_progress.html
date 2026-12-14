@@ -1,0 +1,82 @@
+{% from "site/templates/messages.html" import plural %}
+{% from "site/templates/admin_note.html" import admin_note %}
+{% from "seller_campaigns/templates/campaign_names.html" import award_strategy_condition, places_line_name %}
+
+{# «До каталога»: сколько товаров набрано по направлениям и акции города —
+   есть ли места для направлений точки, закреплено ли место и что оно даёт.
+   Только у одобренной точки в подключённом городе. progress —
+   CatalogProgress из сервиса, card — TradePointCard #}
+
+{# Что даёт место: срок Pro, значок и пункты акции. Для полученного места —
+   обещанное при выдаче, для свободного — нынешние условия акции #}
+{% macro place_benefits(pro_months, title, benefits, city_prepositional_name) -%}
+  <ul class="catalog-progress__benefits">
+    {% if pro_months %}
+      <li>Pro бесплатно на {{ pro_months }} {{ plural(pro_months, "месяц", "месяца", "месяцев") }} с дня открытия Donseller {{ city_prepositional_name }}</li>
+    {% endif %}
+    <li>значок «{{ title }}» у вашей точки</li>
+    {% for line in benefits %}
+      <li>{{ line }}</li>
+    {% endfor %}
+  </ul>
+{%- endmacro %}
+
+{% macro catalog_progress_block(progress, card) -%}
+  <section class="panel catalog-progress" aria-labelledby="catalog-progress-title">
+    <h2 class="panel__title" id="catalog-progress-title">До каталога</h2>
+    {% if not progress.directions %}
+      <p class="panel__text">Выберите направления в данных точки: товары считаются по направлениям.</p>
+    {% elif progress.is_active %}
+      <p class="panel__text">Точка активна: товаров хватает, она попадёт в каталог, когда он откроется.</p>
+    {% else %}
+      <p class="panel__text">Точка станет активной, когда наберёт нужное число товаров хотя бы в одном направлении. Считаются одобренные товары с фото, которые не скрыты.</p>
+    {% endif %}
+    {% if progress.directions %}
+      <ul class="direction-progress">
+        {% for direction in progress.directions %}
+          <li class="direction-progress__row{% if direction.is_reached %} direction-progress__row--reached{% endif %}">
+            <span class="direction-progress__name">{{ direction.category_name }}</span>
+            <span class="direction-progress__count">{{ direction.products_count }} из {{ direction.activity_threshold }}</span>
+            <progress class="direction-progress__bar" max="{{ direction.activity_threshold }}" value="{{ [direction.products_count, direction.activity_threshold] | min }}" aria-label="{{ direction.category_name }}: {{ direction.products_count }} из {{ direction.activity_threshold }}"></progress>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% for item in progress.campaigns %}
+      {% set campaign = item.campaign %}
+      <div class="catalog-progress__campaign">
+        <h3 class="catalog-progress__title">Акция «{{ campaign.title }}»</h3>
+        {% if item.award %}
+          <p class="catalog-progress__awarded">За вами закреплено место — {{ item.award.awarded_at | display_date }}. Оно остаётся за вами навсегда.</p>
+          {{ place_benefits(item.award.pro_months, campaign.title, item.award.benefits, item.award.city_prepositional_name) }}
+        {% elif item.is_inn_taken %}
+          <p class="catalog-progress__places">Место в этой акции на ИНН вашей точки уже закреплено за другим аккаунтом. На один ИНН — одно место.</p>
+        {% elif not item.lines %}
+          <p class="catalog-progress__places">Места этой акции — для других направлений.</p>
+        {% else %}
+          {% if campaign.state == "paused" %}
+            {{ admin_note("Раздача мест приостановлена", campaign.pause_note) }}
+          {% endif %}
+          {% if item.left == 0 %}
+            <p class="catalog-progress__places">Мест для ваших направлений не осталось.</p>
+          {% else %}
+            <ul class="catalog-progress__places">
+              {% for line in item.lines %}
+                <li>{{ places_line_name(line) }}: свободно {{ line.left }} из {{ line.total }}</li>
+              {% endfor %}
+            </ul>
+            {% if progress.directions %}
+              <p class="panel__text">{{ award_strategy_condition(campaign.award_strategy, progress.min_threshold, progress.max_threshold) }}. На один ИНН — одно место.</p>
+            {% endif %}
+            {% if not progress.has_inn %}
+              <p class="notice notice--warning">Укажите ИНН в данных точки: без него место не закрепить.</p>
+            {% endif %}
+            <p class="panel__text">Что даёт место:</p>
+            {{ place_benefits(campaign.pro_months, campaign.title, campaign.benefits, card.city_prepositional_name) }}
+          {% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
+  </section>
+{%- endmacro %}

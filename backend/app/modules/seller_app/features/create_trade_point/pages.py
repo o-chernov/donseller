@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.csrf import CsrfTokenInvalid, is_csrf_valid
 from app.core.dependencies import SessionDep
 from app.core.errors import AppError, ValidationFailed
+from app.core.form_values import form_text
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import SellerDep
 from app.modules.auth.domain.user import User
@@ -21,7 +22,6 @@ from app.modules.seller_app.features.create_trade_point.service import (
 )
 from app.modules.seller_app.form_input import (
     avatar_field,
-    form_text,
     photo_field,
     trade_point_form_choices,
     trade_point_input_from_form,
@@ -65,7 +65,9 @@ async def _page(
 
 @router.get("/account/points/new", response_class=HTMLResponse)
 async def create_trade_point_page(request: Request, session: SessionDep, seller: SellerDep) -> Response:
-    return await _page(request, session, seller, new_trade_point_input())
+    return await _page(
+        request, session, seller, new_trade_point_input(await list_form_cities(session))
+    )
 
 
 # Поля формы читаем сами (их больше двадцати: часы по дням), проверяет их

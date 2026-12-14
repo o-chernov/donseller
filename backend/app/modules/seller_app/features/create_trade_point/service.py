@@ -6,7 +6,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.domain.user import User
-from app.modules.catalog.domain.city import CityOption, ensure_city_exists, list_city_options
 from app.modules.catalog.domain.opening_hours import WEEKDAYS, DayInput, Weekday
 from app.modules.catalog.domain.photo_set import (
     PhotoLimits,
@@ -20,8 +19,10 @@ from app.modules.catalog.domain.trade_point import (
     count_seller_trade_points,
     ensure_slug_free,
     find_trade_point_categories,
+    find_trade_point_city,
     parse_trade_point_input,
 )
+from app.modules.cities.domain.city import CityOption, list_city_options
 from app.modules.seller_app.domain.photo_limits import find_photo_limits
 from app.modules.seller_app.domain.trade_point_opening import (
     OpeningBlock,
@@ -43,8 +44,12 @@ class OpeningState:
 
 # Форма новой точки: время работы уже заполнено — пн–сб 08:00–17:00,
 # воскресенье выходной. Продавцу остаётся поправить своё
-def new_trade_point_input() -> TradePointInput:
+# Пустая форма новой точки. Подключён один город — он уже выбран: почти
+# все продавцы из него
+def new_trade_point_input(cities: tuple[CityOption, ...]) -> TradePointInput:
+    connected = [city for city in cities if city.is_connected]
     return TradePointInput(
+        city_id=str(connected[0].id) if len(connected) == 1 else "",
         opening_hours=tuple(
             DayInput(is_closed=True)
             if weekday == Weekday.SUN
@@ -108,7 +113,7 @@ async def create_trade_point(
     ensure_can_open(seller.is_email_verified, open_count, tariff.limits.max_trade_points)
 
     fields = parse_trade_point_input(raw, await find_form_photo_limits(session, seller_id))
-    await ensure_city_exists(session, fields.city_id)
+    city = await find_trade_point_city(session, fields.city_id)
     categories = await find_trade_point_categories(session, fields.category_ids)
     photos = await find_photos_to_place(session, seller_id, fields.photo_ids)
     avatar = await find_avatar_to_place(session, seller_id, fields.avatar_photo_id)
@@ -121,7 +126,7 @@ async def create_trade_point(
         # «Ссылка»; если ссылка свободна, причина другая — ошибка идёт дальше
         async with session.begin_nested():
             trade_point = add_trade_point(
-                session, seller_id, fields, categories, photos, avatar, now
+                session, seller_id, fields, city, categories, photos, avatar, now
             )
     except IntegrityError:
         await ensure_slug_free(session, fields.slug, except_trade_point_id=None)

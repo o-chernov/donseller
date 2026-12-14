@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from starlette.routing import Mount, Route
+from fastapi.routing import iter_route_contexts
 
 from app.main import app
 from app.modules.catalog.domain.errors import TradePointSlugInvalid, TradePointSlugTaken
@@ -16,6 +16,7 @@ from app.modules.catalog.domain.trade_point_slug import (
     normalize_slug,
     parse_slug,
 )
+from conftest import query
 
 # Ссылка на точку donseller.ru/<ссылка>: формат, резерв имён сайта
 # и проверка резерва по маршрутам приложения
@@ -98,16 +99,38 @@ def test_reserved_words_match_slug_format() -> None:
     assert len(DNR_CITIES) == 24
 
 
+# Пути всех маршрутов приложения, в порядке проверки. FastAPI хранит
+# подключённые роутеры обёртками, поэтому обходим их функцией FastAPI, а не
+# списком app.routes: в нём видны только маршруты самого приложения
+def _route_paths() -> list[str]:
+    return [context.path for context in iter_route_contexts(app.routes)]
+
+
 # Каждый раздел сайта на корне (первая часть адреса), который по формату мог бы
 # быть ссылкой на точку, зарезервирован. Новый раздел без резерва уронит тест:
 # иначе точка могла бы занять адрес раньше раздела
 def test_every_site_section_is_reserved() -> None:
     first_parts = set()
-    for route in app.routes:
-        if isinstance(route, (Route, Mount)):
-            first_part = route.path.strip("/").split("/")[0]
-            if first_part and _SLUG_FORMAT.fullmatch(first_part):
-                first_parts.add(first_part)
+    for path in _route_paths():
+        first_part = path.strip("/").split("/")[0]
+        if first_part and _SLUG_FORMAT.fullmatch(first_part):
+            first_parts.add(first_part)
 
-    assert first_parts, "не нашлось ни одного маршрута: поменялась сборка приложения?"
+    # Проверка самой проверки: разделы из подключённых роутеров видны
+    assert {"login", "account", "register"} <= first_parts
     assert sorted(first_parts - RESERVED_SLUGS) == []
+
+
+# Лендинг города ловит любое слово на корне, поэтому стоит последним:
+# разделы сайта и /health должны сработать раньше
+def test_city_landing_is_the_last_route() -> None:
+    assert _route_paths()[-1] == "/{slug}"
+
+
+# Адреса лендингов городов из справочника заняты и для ссылок на точки:
+# иначе магазин мог бы назваться «gorlovka» раньше, чем город откроется
+def test_city_addresses_are_reserved() -> None:
+    city_slugs = {row["slug"] for row in query("SELECT slug FROM cities")}
+
+    assert len(city_slugs) == 24
+    assert sorted(city_slugs - RESERVED_SLUGS) == []

@@ -1,0 +1,9 @@
+{# Вкладки раздела «Города»: сами города и акции для продавцов. Акции —
+   вкладка, а не пункт меню: акцию подключают к городу, и место ей рядом.
+   tab — "cities" или "campaigns" #}
+{% macro city_tabs(tab) -%}
+  <nav class="section-tabs" aria-label="Города и акции">
+    <a class="section-tabs__link" href="/account/cities"{% if tab == "cities" %} aria-current="page"{% endif %}>Города</a>
+    <a class="section-tabs__link" href="/account/cities/campaigns"{% if tab == "campaigns" %} aria-current="page"{% endif %}>Акции</a>
+  </nav>
+{%- endmacro %}

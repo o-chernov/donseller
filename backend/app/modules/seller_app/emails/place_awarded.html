@@ -1,0 +1,14 @@
+{% extends "site/templates/email_layout.html" %}
+{% from "site/templates/email_parts.html" import title, paragraph, button, link_fallback %}
+
+{% block preheader %}Место в акции «{{ campaign_title }}» закреплено за вами.{% endblock %}
+
+{% block content %}
+  {{ title("Место закреплено за вами") }}
+  {% call paragraph() %}За вами закреплено место в акции «{{ campaign_title }}» {{ city_prepositional_name }}. Место остаётся за вами навсегда.{% endcall %}
+  {% if pro_text or benefits %}
+    {% call paragraph() %}Что оно даёт:{% if pro_text %}<br />— {{ pro_text }}{% endif %}{% for line in benefits %}<br />— {{ line }}{% endfor %}{% endcall %}
+  {% endif %}
+  {{ button(link, "Открыть кабинет") }}
+  {{ link_fallback(link) }}
+{% endblock %}

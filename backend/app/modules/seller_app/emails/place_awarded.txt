@@ -1,0 +1,13 @@
+Здравствуйте!
+
+За вами закреплено место в акции «{{ campaign_title }}» {{ city_prepositional_name }}. Место остаётся за вами навсегда.
+{% if pro_text or benefits %}
+Что оно даёт:
+{% if pro_text %}— {{ pro_text }};
+{% endif %}{% for line in benefits %}— {{ line }};
+{% endfor %}{% endif %}
+Посмотреть в кабинете:
+
+{{ link }}
+
+Donseller

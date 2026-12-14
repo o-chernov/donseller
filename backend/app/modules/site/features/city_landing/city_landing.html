@@ -1,0 +1,119 @@
+{% extends "site/templates/base.html" %}
+{% from "site/templates/messages.html" import plural %}
+{% from "site/templates/admin_note.html" import admin_note %}
+{% from "seller_campaigns/templates/campaign_names.html" import award_strategy_condition, places_line_name %}
+
+{# Лендинг города: что такое Donseller, дата открытия, кнопки, акции для
+   продавцов. Цифры мест — только из базы: выдуманный дефицит — недостоверная
+   реклама. landing — CityLanding из сервиса, canonical_url — адрес страницы #}
+
+{% set description = "Каталог местных магазинов и рынков " ~ landing.prepositional_name ~ ": где есть нужный товар и почём. Бесплатная витрина для продавцов." %}
+
+{% block title %}Donseller {{ landing.prepositional_name }} — местные магазины и рынки{% endblock %}
+
+{% block meta %}
+  {% if landing.is_public %}
+    <meta name="description" content="{{ description }}" />
+    <link rel="canonical" href="{{ canonical_url }}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Donseller {{ landing.prepositional_name }}" />
+    <meta property="og:description" content="{{ description }}" />
+    <meta property="og:url" content="{{ canonical_url }}" />
+  {% else %}
+    <meta name="robots" content="noindex" />
+  {% endif %}
+{% endblock %}
+
+{# Блок акции: сколько мест свободно, когда закрепляется место и что оно
+   даёт. Места поделены по направлениям — остаток по каждому: общий счёт
+   обманул бы продавца, в чьём направлении мест нет #}
+{% macro campaign_block(campaign) -%}
+  <section class="landing-section landing-campaign" aria-labelledby="campaign-{{ campaign.run_id }}">
+    <h2 class="landing-section__title" id="campaign-{{ campaign.run_id }}">Акция «{{ campaign.title }}»</h2>
+    {% if campaign.state == "paused" %}
+      {{ admin_note("Раздача мест приостановлена", campaign.pause_note) }}
+    {% endif %}
+    {% if campaign.left == 0 %}
+      <p class="landing-campaign__count">Все места заняты: {{ campaign.total }} из {{ campaign.total }}</p>
+    {% elif campaign.is_split_by_direction %}
+      <ul class="landing-campaign__lines">
+        {% for line in campaign.lines %}
+          <li>{{ places_line_name(line) }}: свободно {{ line.left }} из {{ line.total }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="landing-campaign__count">Свободно мест: {{ campaign.left }} из {{ campaign.total }}</p>
+    {% endif %}
+    <p class="landing-section__text">{{ award_strategy_condition(campaign.award_strategy, landing.min_threshold, landing.max_threshold) }}. На один ИНН — одно место, и остаётся оно за продавцом навсегда.</p>
+    <p class="landing-section__text">Что даёт место:</p>
+    <ul class="landing-list">
+      {% if campaign.pro_months %}
+        <li>Pro бесплатно на {{ campaign.pro_months }} {{ plural(campaign.pro_months, "месяц", "месяца", "месяцев") }} с дня открытия Donseller {{ landing.prepositional_name }}</li>
+      {% endif %}
+      <li>значок «{{ campaign.title }}» у вашей точки</li>
+      {% for line in campaign.benefits %}
+        <li>{{ line }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{%- endmacro %}
+
+{% block content %}
+  {% if not landing.is_public %}
+    <p class="notice notice--info">Видите только вы: Donseller {{ landing.prepositional_name }} ещё не работает. Лендинг откроется всем после «Начать набор».</p>
+  {% endif %}
+
+  <section class="hero landing-hero">
+    <p class="hero__badge">
+      {%- if landing.opening_date -%}
+        Открытие {{ landing.opening_date | display_long_date }}
+      {%- else -%}
+        Скоро открытие
+      {%- endif -%}
+    </p>
+    <h1 class="hero__title">Donseller {{ landing.prepositional_name }}</h1>
+    <p class="hero__text">Каталог местных магазинов и рынков. Смотрите, где в городе есть нужный товар и почём, и заезжайте за ним по пути.</p>
+    <div class="hero__actions">
+      {% if not current_user %}
+        <a class="button button--primary" href="/register?role=seller">Стать продавцом</a>
+      {% elif current_user.role == "seller" %}
+        <a class="button button--primary" href="/account/points">Моя точка</a>
+      {% endif %}
+      {% if landing.vk_url %}
+        <a class="button button--secondary" href="{{ landing.vk_url }}" target="_blank" rel="noopener">Группа ВКонтакте<span class="visually-hidden"> (откроется в новой вкладке)</span></a>
+      {% endif %}
+      {% if landing.max_url %}
+        <a class="button button--secondary" href="{{ landing.max_url }}" target="_blank" rel="noopener">Канал в MAX<span class="visually-hidden"> (откроется в новой вкладке)</span></a>
+      {% endif %}
+    </div>
+    {% if current_user and current_user.role == "buyer" %}
+      <p class="landing-section__text">Вы вошли как покупатель. Чтобы продавать, зарегистрируйте отдельный аккаунт продавца на другой email.</p>
+    {% endif %}
+  </section>
+
+  <div class="landing-columns">
+    <section class="landing-section" aria-labelledby="buyers-title">
+      <h2 class="landing-section__title" id="buyers-title">Покупателям</h2>
+      <ul class="landing-list">
+        <li><strong>Видно, что продают рядом.</strong> Товары магазинов и рынков города — с фото и ценами.</li>
+        <li><strong>Можно посмотреть до покупки.</strong> Приехали, проверили, купили — без ожидания доставки.</li>
+        <li><strong>Понятно, куда ехать.</strong> Адрес, место на рынке и часы работы.</li>
+      </ul>
+    </section>
+    <section class="landing-section" aria-labelledby="sellers-title">
+      <h2 class="landing-section__title" id="sellers-title">Продавцам</h2>
+      <ul class="landing-list">
+        <li><strong>Бесплатная витрина.</strong> Товары с фото и ценами, адрес и часы — на своей странице donseller.ru/ваш-магазин.</li>
+        <li><strong>Без комиссии с продаж.</strong> Покупатель приезжает и платит вам напрямую.</li>
+      </ul>
+    </section>
+  </div>
+
+  {% for campaign in landing.campaigns %}
+    {{ campaign_block(campaign) }}
+  {% endfor %}
+  {% for campaign in landing.prepared_campaigns %}
+    <p class="notice notice--info landing-note">Раздача мест «{{ campaign.title }}» ещё не началась — этот блок видите только вы.</p>
+    {{ campaign_block(campaign) }}
+  {% endfor %}
+{% endblock %}

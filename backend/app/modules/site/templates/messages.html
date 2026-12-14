@@ -84,7 +84,7 @@
   {%- elif error.code == "CATALOG_TRADE_POINT_LIMIT_REACHED" -%}
     На вашем тарифе можно открыть {{ error.params.max_trade_points }} {{ plural(error.params.max_trade_points, "точку", "точки", "точек") }}. Больше точек — в тарифе Pro, он появится позже
   {%- elif error.code == "CATALOG_TRADE_POINT_NOT_APPROVED" -%}
-    Товары можно добавлять, когда точка пройдёт проверку
+    Товары можно добавлять, когда точка пройдёт проверку, а её город будет подключён
   {%- elif error.code == "CATALOG_MODERATION_ITEM_CHANGED" -%}
     Запись изменилась или уже проверена — посмотрите её ещё раз
   {%- elif error.code == "CATALOG_REJECTION_REASON_REQUIRED" -%}
@@ -165,6 +165,52 @@
     Страна-изготовитель — не длиннее {{ error.params.max_length }} символов
   {%- elif error.code == "CATALOG_PRODUCT_DESCRIPTION_INVALID" -%}
     Опишите товар: от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_ACTIVITY_THRESHOLD_INVALID" -%}
+    Порог — целое число от {{ error.params.min_threshold }} до {{ error.params.max_threshold }}. Проверьте: {{ error.params.category_names }}
+  {%- elif error.code == "CITIES_CITY_NOT_FOUND" -%}
+    Такого города нет в списке
+  {%- elif error.code == "CITIES_STAGE_INVALID" -%}
+    Не получилось сменить этап. Обновите страницу и попробуйте ещё раз
+  {%- elif error.code == "CITIES_OPENING_DATE_INVALID" -%}
+    Проверьте дату открытия
+  {%- elif error.code == "CITIES_VK_URL_INVALID" -%}
+    Нужна ссылка на группу ВКонтакте, например vk.com/donseller_gorlovka
+  {%- elif error.code == "CITIES_MAX_URL_INVALID" -%}
+    Нужна ссылка на канал MAX, например max.ru/donseller_gorlovka
+  {%- elif error.code == "SELLER_CAMPAIGNS_CAMPAIGN_NOT_FOUND" -%}
+    Такой акции нет — возможно, её удалили
+  {%- elif error.code == "SELLER_CAMPAIGNS_RUN_NOT_FOUND" -%}
+    Этой акции в городе нет — возможно, её убрали. Обновите страницу
+  {%- elif error.code == "SELLER_CAMPAIGNS_TITLE_INVALID" -%}
+    Название — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_CAMPAIGNS_BADGE_HINT_INVALID" -%}
+    Подсказка к значку — от {{ error.params.min_length }} до {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_CAMPAIGNS_EXTRA_BENEFITS_INVALID" -%}
+    Не больше {{ error.params.max_lines }} пунктов и {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_CAMPAIGNS_AWARD_STRATEGY_REQUIRED" -%}
+    Выберите, кому достаётся место
+  {%- elif error.code == "SELLER_CAMPAIGNS_PRO_MONTHS_INVALID" -%}
+    Срок Pro — целое число месяцев от {{ error.params.min_months }} до {{ error.params.max_months }}
+  {%- elif error.code == "SELLER_CAMPAIGNS_CAMPAIGN_REQUIRED" -%}
+    Выберите акцию
+  {%- elif error.code == "SELLER_CAMPAIGNS_ALREADY_IN_CITY" -%}
+    Эта акция уже была в городе. Завершённую здесь не вернуть — создайте новую акцию
+  {%- elif error.code == "SELLER_CAMPAIGNS_PLACES_COUNT_INVALID" -%}
+    Мест в строке — целое число от 0 до {{ error.params.max_count }}
+  {%- elif error.code == "SELLER_CAMPAIGNS_PLACES_REQUIRED" -%}
+    Укажите, сколько мест: хотя бы одно в любой строке
+  {%- elif error.code == "SELLER_CAMPAIGNS_PLACES_BELOW_TAKEN" -%}
+    {{ error.params.category_name or "Любое направление" }}: занято {{ error.params.taken }}, меньше оставить нельзя
+  {%- elif error.code == "SELLER_CAMPAIGNS_CITY_NOT_CONNECTED" -%}
+    Раздачу можно начать, когда город в «Наборе»
+  {%- elif error.code == "SELLER_CAMPAIGNS_RUN_STATE_CHANGED" -%}
+    Акция в городе уже в другом состоянии — посмотрите страницу ещё раз
+  {%- elif error.code == "SELLER_CAMPAIGNS_PAUSE_NOTE_TOO_LONG" -%}
+    Пояснение — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_CAMPAIGNS_CANCELLATION_NOTE_TOO_LONG" -%}
+    Пояснение — не длиннее {{ error.params.max_length }} символов
+  {%- elif error.code == "SELLER_CAMPAIGNS_DELETION_NOT_CONFIRMED" -%}
+    Название введено не так, как оно написано. Акция не удалена
   {%- elif error.code == "SELLER_EMAIL_NOT_CONFIRMED" -%}
     Сначала подтвердите email — ссылку мы отправили в письме
   {%- elif error.code == "CSRF_TOKEN_INVALID" -%}

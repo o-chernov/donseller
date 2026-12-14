@@ -15,18 +15,22 @@ from app.modules.catalog.domain.trade_point import (
     can_add_products,
     ensure_can_add_products,
     find_seller_trade_point,
+    is_waiting_for_city,
 )
 from app.modules.seller_app.domain.photo_limits import find_photo_limits
 
-# Добавить товар: только к одобренной точке. Новый товар сразу «на проверке»
+# Добавить товар: только к одобренной точке в подключённом городе (правило
+# catalog, ему нужен город точки — поэтому точка с деталями). Новый товар
+# сразу «на проверке»
 
 
 @dataclass(frozen=True)
 class AddProductForm:
     trade_point_id: uuid.UUID
     trade_point_name: str
-    # Точка ещё не одобрена — вместо формы объяснение
+    # Точка не одобрена или ждёт город — вместо формы объяснение
     can_add_products: bool
+    is_waiting_for_city: bool
     categories: tuple[CategoryOption, ...]
     photo_limits: PhotoLimits
 
@@ -34,11 +38,14 @@ class AddProductForm:
 async def load_add_product_form(
     session: AsyncSession, seller_id: uuid.UUID, trade_point_id: uuid.UUID | None
 ) -> AddProductForm:
-    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    trade_point = await find_seller_trade_point(
+        session, seller_id, trade_point_id, with_details=True
+    )
     return AddProductForm(
         trade_point_id=trade_point.id,
         trade_point_name=trade_point.name,
         can_add_products=can_add_products(trade_point),
+        is_waiting_for_city=is_waiting_for_city(trade_point),
         categories=await list_category_options(session),
         photo_limits=(await find_photo_limits(session, seller_id)).product,
     )
@@ -52,7 +59,9 @@ async def add_point_product(
     raw: ProductInput,
     now: datetime,
 ) -> uuid.UUID:
-    trade_point = await find_seller_trade_point(session, seller_id, trade_point_id)
+    trade_point = await find_seller_trade_point(
+        session, seller_id, trade_point_id, with_details=True
+    )
     ensure_can_add_products(trade_point)
     photo_limits = await find_photo_limits(session, seller_id)
     fields = parse_product_input(raw, photo_limits.product)

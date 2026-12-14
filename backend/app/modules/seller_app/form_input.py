@@ -1,10 +1,11 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import islice
-from typing import Any, Protocol
+from typing import Any
 
 from app.core.csrf import CsrfTokenInvalid
 from app.core.errors import AppError
+from app.core.form_values import FormValues, form_text, form_texts
 from app.core.identifiers import parse_uuid
 from app.modules.auth.domain.errors import ActiveAccountRequired, LoginRequired
 from app.modules.catalog.domain.errors import PhotosRequired, TooManyPhotos
@@ -34,14 +35,7 @@ from app.modules.seller_app.domain.errors import EmailNotConfirmed
 
 # Поля HTML-форм раздела «Моя точка» → простые данные для сервисов и обратно:
 # что нужно форме, чтобы показать себя. Имена полей — деталь страниц, поэтому
-# перевод здесь, а не в домене. Классы Starlette не нужны: подходит всё,
-# у чего есть get и getlist (FormData)
-
-
-class FormValues(Protocol):
-    def get(self, key: str, default: Any = None) -> Any: ...
-
-    def getlist(self, key: str) -> list[Any]: ...
+# перевод здесь, а не в домене. Значения формы читает core/form_values.py
 
 
 # Варианты выбора в формах — в порядке значений StrEnum. Шаблоны берут
@@ -176,17 +170,6 @@ def avatar_field(raw_photo_id: str) -> AvatarField:
         min_short_side=AVATAR_SOURCE_MIN_SIDE,
         errors=_upload_errors(AVATAR_SOURCE_MIN_SIDE),
     )
-
-
-# Значение поля строкой. Файл вместо текста (подделанная форма) — пустое поле
-def form_text(form: FormValues, name: str) -> str:
-    value = form.get(name)
-    return value if isinstance(value, str) else ""
-
-
-# Все значения поля с несколькими галочками, только строки
-def form_texts(form: FormValues, name: str) -> tuple[str, ...]:
-    return tuple(value for value in form.getlist(name) if isinstance(value, str))
 
 
 # Поля одного дня в форме: hours_mon_closed, hours_mon_opens, hours_mon_closes …

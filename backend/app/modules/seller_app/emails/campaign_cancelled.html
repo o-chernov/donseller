@@ -1,0 +1,13 @@
+{% extends "site/templates/email_layout.html" %}
+{% from "site/templates/email_parts.html" import title, paragraph, appeal %}
+
+{% block preheader %}Акция «{{ campaign_title }}» отменена.{% endblock %}
+
+{% block content %}
+  {{ title("Акция отменена") }}
+  {% call paragraph() %}Акция «{{ campaign_title }}» отменена, и место в ней больше не действует.{% endcall %}
+  {% if note %}
+    {% call paragraph() %}Пояснение администрации: {{ note }}{% endcall %}
+  {% endif %}
+  {{ appeal() }}
+{% endblock %}

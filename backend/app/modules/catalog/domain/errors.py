@@ -22,7 +22,7 @@ class TradePointLimitReached(AppError):
     status_code = 403
 
 
-# Товары добавляются только к одобренной точке
+# Товары добавляются только к одобренной точке в подключённом городе
 class TradePointNotApproved(AppError):
     code = "CATALOG_TRADE_POINT_NOT_APPROVED"
     status_code = 409
@@ -214,6 +214,14 @@ class AvatarNotSquare(AppError):
     code = "CATALOG_AVATAR_NOT_SQUARE"
     status_code = 400
     field = "avatar_photo_id"
+
+
+# Порог активной точки неверен у одного или нескольких направлений.
+# Параметры min_threshold и max_threshold — допустимые границы,
+# category_names — названия направлений через запятую
+class ActivityThresholdInvalid(AppError):
+    code = "CATALOG_ACTIVITY_THRESHOLD_INVALID"
+    status_code = 400
 
 
 # Поля товара

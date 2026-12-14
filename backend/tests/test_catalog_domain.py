@@ -67,6 +67,7 @@ from app.modules.catalog.domain.trade_point import (
     parse_trade_point_input,
     trade_point_moderated_content,
 )
+from app.modules.cities.domain.city import City, CityStage
 from app.modules.photos.domain.photo import Photo
 from app.modules.seller_app.domain.trade_point_opening import OpeningBlock, find_opening_block
 from app.modules.tariffs.domain.tariff import Tariff, find_seller_tariff
@@ -83,6 +84,9 @@ DAY_OFF = DayInput(is_closed=True)
 PLUMBING = ProductCategory(id=uuid.uuid4(), name="Сантехника", position=6)
 REPAIR = ProductCategory(id=uuid.uuid4(), name="Строительство и ремонт", position=7)
 PHOTO = Photo(id=uuid.uuid4(), width=1600, height=1200)
+# Города без базы: точка в подключённом Донецке и соседний город
+DONETSK = City(id=uuid.uuid4(), name="Донецк", slug="donetsk", stage=CityStage.RECRUITING)
+MAKEEVKA = City(id=uuid.uuid4(), name="Макеевка", slug="makeevka", stage=CityStage.SOON)
 PHOTO_LIMITS = PhotoLimits(min_count=1, max_count=5)
 
 
@@ -119,8 +123,9 @@ def _apply_trade_point(
     fields: TradePointFields,
     categories: list[ProductCategory],
     now: datetime,
+    city: City = DONETSK,
 ) -> bool:
-    return apply_trade_point_fields(trade_point, fields, categories, [PHOTO], None, now)
+    return apply_trade_point_fields(trade_point, fields, city, categories, [PHOTO], None, now)
 
 
 def _codes(failure: pytest.ExceptionInfo[ValidationFailed]) -> set[str]:
@@ -542,6 +547,7 @@ def test_moderated_content_has_slug_categories_and_seller() -> None:
 
     assert content["slug"] == "santehnika-u-sergeya"
     assert content["categories"] == "Сантехника"
+    assert content["city"] == "Донецк"
     assert content["legal_status"] == "individual_entrepreneur"
     assert content["inn"] == TEST_INN_12_DIGITS
 
@@ -599,3 +605,22 @@ def test_product_marking_change_keeps_approval() -> None:
     assert not _apply_product(product, _product_fields(has_marking_code=True), NOW)
     assert product.has_marking_code
     assert product.moderation_status == ModerationStatus.APPROVED
+
+
+# Город — среди проверяемого: от него зависят места в акциях, а адрес сверяют
+# с городом
+def test_city_change_sends_to_moderation_again() -> None:
+    trade_point = _approved_trade_point()
+    later = NOW + timedelta(hours=1)
+
+    sent = _apply_trade_point(
+        trade_point,
+        _parse_trade_point(_trade_point_input(city_id=str(MAKEEVKA.id))),
+        [PLUMBING],
+        later,
+        city=MAKEEVKA,
+    )
+
+    assert sent
+    assert trade_point.moderation_status == ModerationStatus.PENDING
+    assert trade_point.city_id == MAKEEVKA.id

@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.auth.domain.user import User
-from app.modules.catalog.domain.city import list_city_options
 from app.modules.catalog.domain.errors import ModerationItemChanged
 from app.modules.catalog.domain.legal_status import LegalStatus
 from app.modules.catalog.domain.moderation import (
@@ -29,13 +28,14 @@ from app.modules.catalog.domain.moderation_decision import (
     record_rejection,
 )
 from app.modules.catalog.domain.moderation_queue import (
+    count_trade_points_waiting_for_city,
     products_awaiting_moderation,
     trade_points_awaiting_moderation,
 )
 from app.modules.catalog.domain.product import (
     PriceUnit,
     Product,
-    find_product_with_trade_point,
+    lock_product_for_moderation,
     product_moderated_content,
     product_moderation_subject,
     product_photos,
@@ -44,7 +44,7 @@ from app.modules.catalog.domain.product_category import list_category_options
 from app.modules.catalog.domain.trade_point import (
     TradePoint,
     TradePointKind,
-    find_trade_point,
+    lock_trade_point_for_moderation,
     trade_point_details,
     trade_point_moderated_content,
     trade_point_moderation_subject,
@@ -70,6 +70,9 @@ class PreviousCheck:
     comment: str | None
     decided_at: datetime
     changed_fields: tuple[str, ...]
+    # В копии есть все проверяемые поля. Нет — проверка была до новых полей
+    # (например, города), и «ничего не изменилось» значит только «из записанного»
+    is_complete: bool
 
 
 # Фото на проверке. Новое — его не было, когда запись проверяли в прошлый раз:
@@ -134,6 +137,9 @@ class ProductToCheck:
 class QueueCounts:
     trade_points: int
     products: int
+    # Точки в неподключённых городах: в очередь попадут после «Начать набор».
+    # Без этого числа пустая очередь удивляла бы
+    trade_points_waiting_for_city: int
 
 
 @dataclass(frozen=True)
@@ -177,11 +183,12 @@ def _previous_check(
         reason=decision.reason,
         comment=decision.comment,
         decided_at=decision.created_at,
-        changed_fields=tuple(
-            field
+        changed_fields=tuple(dict.fromkeys(
+            "city" if field == "city_id" else field
             for field, value in content.items()
             if field in decision.checked_content and decision.checked_content[field] != value
-        ),
+        )),
+        is_complete=all(field in decision.checked_content for field in content),
     )
 
 
@@ -195,13 +202,13 @@ async def _count_queues(session: AsyncSession) -> QueueCounts:
     return QueueCounts(
         trade_points=await _count(session, trade_points_awaiting_moderation()),
         products=await _count(session, products_awaiting_moderation()),
+        trade_points_waiting_for_city=await count_trade_points_waiting_for_city(session),
     )
 
 
 def _trade_point_to_check(
     trade_point: TradePoint,
     seller_email: str,
-    city_name: str,
     decision: ModerationDecision | None,
 ) -> TradePointToCheck:
     content = trade_point_moderated_content(trade_point)
@@ -220,7 +227,7 @@ def _trade_point_to_check(
         slug=trade_point.slug,
         category_names=tuple(category.name for category in trade_point.categories),
         kind=trade_point.kind,
-        city_name=city_name,
+        city_name=trade_point.city.name,
         address=trade_point.address,
         location_details=trade_point.location_details,
         opening_hours_note=trade_point.opening_hours_note,
@@ -245,18 +252,12 @@ async def load_trade_point_queue(session: AsyncSession, shown: int) -> TradePoin
     ).all()
     has_more = len(rows) > shown
     rows = rows[:shown]
-    city_names = {city.id: city.name for city in await list_city_options(session)}
     decisions = await find_latest_decisions(
         session, ModeratedItemKind.TRADE_POINT, [trade_point.id for trade_point, _ in rows]
     )
     return TradePointQueue(
         items=tuple(
-            _trade_point_to_check(
-                trade_point,
-                seller_email,
-                city_names.get(trade_point.city_id, ""),
-                decisions.get(trade_point.id),
-            )
+            _trade_point_to_check(trade_point, seller_email, decisions.get(trade_point.id))
             for trade_point, seller_email in rows
         ),
         has_more=has_more,
@@ -269,7 +270,6 @@ def _product_to_check(
     trade_point: TradePoint,
     seller_email: str,
     category_name: str,
-    city_name: str,
     decision: ModerationDecision | None,
 ) -> ProductToCheck:
     content = product_moderated_content(product)
@@ -288,7 +288,7 @@ def _product_to_check(
         trade_point_name=trade_point.name,
         trade_point_kind=trade_point.kind,
         trade_point_category_names=tuple(category.name for category in trade_point.categories),
-        city_name=city_name,
+        city_name=trade_point.city.name,
         seller_email=seller_email,
         requested_at=product.moderation_requested_at,
         previous_check=_previous_check(decision, content),
@@ -302,13 +302,16 @@ async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
         await session.execute(
             products_awaiting_moderation()
             .add_columns(TradePoint, User.email)
-            .options(product_photos(), selectinload(TradePoint.categories))
+            .options(
+                product_photos(),
+                selectinload(TradePoint.categories),
+                selectinload(TradePoint.city),
+            )
             .limit(shown + 1)
         )
     ).all()
     has_more = len(rows) > shown
     rows = rows[:shown]
-    city_names = {city.id: city.name for city in await list_city_options(session)}
     category_names = {category.id: category.name for category in await list_category_options(session)}
     decisions = await find_latest_decisions(
         session, ModeratedItemKind.PRODUCT, [row[0].id for row in rows]
@@ -320,7 +323,6 @@ async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
                 trade_point,
                 seller_email,
                 category_names.get(product.category_id, ""),
-                city_names.get(trade_point.city_id, ""),
                 decisions.get(product.id),
             )
             for product, trade_point, seller_email in rows
@@ -360,9 +362,7 @@ async def approve_trade_point(
     raw_requested_at: str,
 ) -> None:
     requested_at = _parse_requested_at(raw_requested_at)
-    trade_point = await find_trade_point(
-        session, trade_point_id, for_update=True, with_details=True
-    )
+    trade_point = await lock_trade_point_for_moderation(session, trade_point_id)
     record_approval(
         session, trade_point_moderation_subject(trade_point), requested_at, _admin(admin_id)
     )
@@ -379,9 +379,7 @@ async def reject_trade_point(
 ) -> None:
     rejection = parse_rejection(ModeratedItemKind.TRADE_POINT, raw_reason, raw_comment)
     requested_at = _parse_requested_at(raw_requested_at)
-    trade_point = await find_trade_point(
-        session, trade_point_id, for_update=True, with_details=True
-    )
+    trade_point = await lock_trade_point_for_moderation(session, trade_point_id)
     record_rejection(
         session,
         trade_point_moderation_subject(trade_point),
@@ -399,9 +397,7 @@ async def approve_product(
     raw_requested_at: str,
 ) -> None:
     requested_at = _parse_requested_at(raw_requested_at)
-    product, trade_point = await find_product_with_trade_point(
-        session, product_id, for_update=True
-    )
+    product, trade_point = await lock_product_for_moderation(session, product_id)
     record_approval(
         session,
         product_moderation_subject(product, trade_point.seller_id),
@@ -421,9 +417,7 @@ async def reject_product(
 ) -> None:
     rejection = parse_rejection(ModeratedItemKind.PRODUCT, raw_reason, raw_comment)
     requested_at = _parse_requested_at(raw_requested_at)
-    product, trade_point = await find_product_with_trade_point(
-        session, product_id, for_update=True
-    )
+    product, trade_point = await lock_product_for_moderation(session, product_id)
     record_rejection(
         session,
         product_moderation_subject(product, trade_point.seller_id),

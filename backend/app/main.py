@@ -31,6 +31,11 @@ from app.modules.auth.features.register.pages import router as register_router
 from app.modules.management_app.features.blocked_notice.pages import (
     router as blocked_notice_router,
 )
+from app.modules.management_app.features.campaigns.pages import router as campaigns_router
+from app.modules.management_app.features.catalog_settings.pages import (
+    router as catalog_settings_router,
+)
+from app.modules.management_app.features.cities.pages import router as cities_router
 from app.modules.management_app.features.moderation.pages import router as moderation_router
 from app.modules.management_app.features.users.pages import router as users_router
 from app.modules.seller_app.features.add_product.pages import router as add_product_router
@@ -44,6 +49,7 @@ from app.modules.seller_app.features.edit_trade_point.pages import (
 from app.modules.seller_app.features.my_trade_point.pages import router as my_trade_point_router
 from app.modules.seller_app.features.upload_photo.api import router as upload_photo_router
 from app.modules.site.features.account.pages import router as account_router
+from app.modules.site.features.city_landing.pages import router as city_landing_router
 from app.modules.site.features.home.pages import router as home_router
 from app.modules.site.features.privacy.pages import router as privacy_router
 
@@ -106,6 +112,12 @@ app.include_router(account_router)
 app.include_router(change_password_router)
 app.include_router(users_router)
 app.include_router(moderation_router)
+# Раздел «Города». Вкладка «Акции» (/account/cities/campaigns) — раньше
+# страницы города /account/cities/{city_id}: иначе «campaigns» приняли бы
+# за id города
+app.include_router(campaigns_router)
+app.include_router(cities_router)
+app.include_router(catalog_settings_router)
 app.include_router(blocked_notice_router)
 # «Моя точка» продавца. /account/points/new — раньше страницы точки
 # /account/points/{trade_point_id}: иначе «new» приняли бы за id точки
@@ -156,3 +168,9 @@ for access_error in ACCESS_REDIRECTS:
 async def health(session: SessionDep) -> dict[str, str]:
     await session.execute(text("SELECT 1"))
     return {"status": "ok"}
+
+
+# Лендинг города donseller.ru/<адрес> ловит любое слово на корне сайта,
+# поэтому подключается самым последним: разделы сайта, статика и /health
+# срабатывают раньше. Порядок сверяет тест
+app.include_router(city_landing_router)

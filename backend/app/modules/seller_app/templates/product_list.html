@@ -135,10 +135,11 @@
   {%- endif %}
 {%- endmacro %}
 
-{# Значок проверки. Скрытый товар в очередь не попадает: проверка на паузе,
-   пока его не покажут покупателям (catalog/domain/moderation_queue.py) #}
-{% macro product_moderation_badge(product) -%}
-  {%- if product.is_hidden and product.moderation_status == "pending" %}
+{# Значок проверки. Скрытый товар и товар точки, которая ждёт город,
+   в очередь не попадают: проверка на паузе, пока товар не покажут
+   покупателям или не подключат город (catalog/domain/moderation_queue.py) #}
+{% macro product_moderation_badge(product, waits_for_city) -%}
+  {%- if product.moderation_status == "pending" and (product.is_hidden or waits_for_city) %}
     {{ moderation_badge("paused", "Проверка на паузе") }}
   {%- else %}
     {{ moderation_badge(product.moderation_status, product_moderation_name(product.moderation_status)) }}
@@ -161,6 +162,8 @@
       <p class="product-row__updated">Изменён {{ product.updated_at | display_date }}</p>
       {% if product.moderation_status == "rejected" %}
         {{ product_rejection(product, product_path) }}
+      {% elif product.moderation_status == "pending" and page.trade_point.is_waiting_for_city %}
+        <p class="product-row__note">Проверим, когда подключим город.</p>
       {% elif product.moderation_status == "pending" and product.is_hidden %}
         <p class="product-row__note">Скрытые товары не проверяем. Покажете покупателям — товар вернётся в очередь.</p>
       {% endif %}
@@ -170,7 +173,7 @@
        кнопок не сжимают название и описание #}
     <div class="product-row__footer">
       <div class="product-row__badges">
-        {{ product_moderation_badge(product) }}
+        {{ product_moderation_badge(product, page.trade_point.is_waiting_for_city) }}
         {% if product.is_hidden %}<span class="status-badge status-badge--hidden">Скрыт от покупателей</span>{% endif %}
       </div>
       <div class="product-row__actions">

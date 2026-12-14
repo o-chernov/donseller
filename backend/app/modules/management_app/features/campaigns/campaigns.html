@@ -1,0 +1,66 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% from "site/templates/messages.html" import error_text, plural %}
+{% from "seller_campaigns/templates/campaign_names.html" import award_strategy_name, campaign_state_name %}
+{% from "seller_campaigns/templates/campaign_badge.html" import campaign_badge %}
+{% from "management_app/templates/city_tabs.html" import city_tabs %}
+{% set page_title = "Города" %}
+
+{# Вкладка «Акции»: акции для продавцов — одна запись на все города.
+   Название и подсказку меняют здесь, и они меняются везде. Сколько мест
+   в каком городе — на странице города. cards — CampaignCard из сервиса #}
+
+{% block notices %}
+  {{ super() }}
+  {% if notice == "campaign_created" %}
+    <p class="notice notice--success" role="status">Акция создана. Подключите её к городу на странице города.</p>
+  {% elif notice == "campaign_saved" %}
+    <p class="notice notice--success" role="status">Акция сохранена. Новые слова видны везде, условия выданных мест не меняются.</p>
+  {% elif notice == "campaign_deleted" %}
+    <p class="notice notice--success" role="status">Акция удалена вместе с местами. Тем, кто получил место, уходят письма.</p>
+  {% endif %}
+  {% for error in form_errors + (field_errors.values() | list) %}
+    <p class="notice notice--error" role="alert">{{ error_text(error) }}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block section %}
+  {{ city_tabs("campaigns") }}
+  <div class="section-toolbar">
+    <a class="button button--primary button--small" href="/account/cities/campaigns/new">{{ icon("plus") }}Создать акцию</a>
+  </div>
+  {% if cards %}
+    <ul class="campaign-list">
+      {% for card in cards %}
+        <li class="panel campaign-card">
+          <div class="campaign-card__head">
+            <h2 class="campaign-card__title">{{ card.title }}</h2>
+            {{ campaign_badge(card.title, card.badge_hint, "card-" ~ loop.index) }}
+          </div>
+          <p class="campaign-card__meta">{{ award_strategy_name(card.award_strategy) }} · {% if card.pro_months %}Pro на {{ card.pro_months }} {{ plural(card.pro_months, "месяц", "месяца", "месяцев") }}{% else %}без Pro{% endif %}</p>
+          {% if card.benefits %}
+            <ul class="campaign-card__benefits">
+              {% for line in card.benefits %}<li>{{ line }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+          {% if card.cities %}
+            <ul class="campaign-card__cities">
+              {% for city in card.cities %}
+                <li><a href="/account/cities/{{ city.city_id }}">{{ city.city_name }}</a> — {{ campaign_state_name(city.state) }}, занято {{ city.taken }} из {{ city.total }}</li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="campaign-card__meta">Ни в одном городе. Подключите её на странице города.</p>
+          {% endif %}
+          <a class="button button--secondary button--small" href="/account/cities/campaigns/{{ card.id }}">{{ icon("pencil") }}Изменить</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="panel empty-state">
+      <span class="empty-state__icon">{{ icon("store") }}</span>
+      <h2 class="empty-state__title">Акций пока нет</h2>
+      <p class="empty-state__text">Акция для продавцов — места с наградой: срок Pro, значок у точки и что ещё вы пообещаете. Создайте её один раз и подключайте к городам.</p>
+    </div>
+  {% endif %}
+{% endblock %}

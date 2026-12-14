@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,31 @@ def display_date(value: datetime) -> str:
     return value.astimezone(DISPLAY_TIMEZONE).strftime("%d.%m.%Y")
 
 
+# Месяцы в родительном падеже: «1 февраля»
+MONTHS_GENITIVE = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
+
+# Дата словами: «1 февраля 2027». Для дат без времени — например, дата
+# открытия города. Время со временем сначала переводим в московское
+def display_long_date(value: date) -> str:
+    if isinstance(value, datetime):
+        value = value.astimezone(DISPLAY_TIMEZONE).date()
+    return f"{value.day} {MONTHS_GENITIVE[value.month - 1]} {value.year}"
+
+
 # Цена в рублях: «12 500 ₽», «1 200,50 ₽». Разряды и знак рубля отделены
 # неразрывным пробелом, копейки — только если они есть
 def display_price(value: Decimal) -> str:
@@ -55,6 +80,7 @@ def display_price(value: Decimal) -> str:
 
 templates.env.filters["display_datetime"] = display_datetime
 templates.env.filters["display_date"] = display_date
+templates.env.filters["display_long_date"] = display_long_date
 templates.env.filters["display_price"] = display_price
 
 

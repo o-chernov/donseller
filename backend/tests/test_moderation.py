@@ -10,6 +10,7 @@ from conftest import (
     Letter,
     add_product,
     category_id,
+    city_id,
     confirm_email,
     create_trade_point,
     csrf_token_from,
@@ -151,6 +152,30 @@ def _letters_with_subject(letters: list[Letter], subject: str) -> list[Letter]:
     return [letter for letter in letters if letter.subject == subject]
 
 
+@pytest.mark.parametrize("item", ["trade-points", "products"])
+@pytest.mark.parametrize("verdict", ["approve", "reject"])
+def test_decision_after_city_stops_recruiting(client: TestClient, item: str, verdict: str) -> None:
+    if item == "trade-points":
+        item_id = _seller_with_pending_trade_point(client)
+        table = "trade_points"
+    else:
+        _, item_id = _seller_with_pending_product(client)
+        table = "products"
+    _admin_signs_in(client)
+    requested_at = _requested_at(table, item_id)
+    events_before = _catalog_events()
+    query("UPDATE cities SET stage = 'soon' WHERE id = :id", id=uuid.UUID(city_id()))
+
+    response = _decide(
+        client, f"/account/moderation/{item}/{item_id}/{verdict}", requested_at, reason="unclear_text"
+    )
+
+    assert response.status_code == 409
+    assert _status(table, item_id) == "pending"
+    assert query("SELECT id FROM moderation_decisions WHERE item_id = :id", id=uuid.UUID(item_id)) == []
+    assert _catalog_events() == events_before
+
+
 # Доступ
 
 
@@ -214,7 +239,7 @@ def test_admin_sees_trade_point_text_and_seller(client: TestClient) -> None:
     assert "ул. Артёма, 1" in response.text
     assert "Ванны и смесители\nДоставка по городу" in response.text
     assert f'value="{_requested_at("trade_points", trade_point_id)}"' in response.text
-    assert 'Точки <span class="moderation-tabs__count">1</span>' in response.text
+    assert 'Точки <span class="section-tabs__count">1</span>' in response.text
 
 
 def test_admin_sees_product_with_its_trade_point(client: TestClient) -> None:
@@ -228,7 +253,7 @@ def test_admin_sees_product_with_its_trade_point(client: TestClient) -> None:
     assert "Сантехника · 12 500 ₽" in page
     assert "Точка «Сантехника у Сергея» · Магазин · Донецк · ivan@example.com" in page
     assert "Сиденье с микролифтом" in page
-    assert 'Товары <span class="moderation-tabs__count">1</span>' in page
+    assert 'Товары <span class="section-tabs__count">1</span>' in page
 
 
 def test_queue_shows_longest_waiting_first(client: TestClient) -> None:
@@ -274,8 +299,8 @@ def test_queue_skips_what_nobody_can_see_yet(client: TestClient) -> None:
     assert "Раковина точки на проверке" not in products_page
     assert "Точка заблокированного" not in trade_points_page
     # На проверке — только точка Петра: сначала решают её, потом её товары
-    assert 'Точки <span class="moderation-tabs__count">1</span>' in trade_points_page
-    assert 'Товары <span class="moderation-tabs__count">1</span>' in products_page
+    assert 'Точки <span class="section-tabs__count">1</span>' in trade_points_page
+    assert 'Товары <span class="section-tabs__count">1</span>' in products_page
 
 
 def test_empty_queue_says_everything_is_checked(client: TestClient) -> None:
@@ -372,6 +397,8 @@ def test_admin_approves_trade_point(client: TestClient) -> None:
         "opening_hours_note": None,
         "description": "Унитазы, ванны и смесители в наличии и под заказ",
         "categories": "Сантехника",
+        "city": "Донецк",
+        "city_id": city_id(),
         "legal_status": "individual_entrepreneur",
         "inn": TEST_INN_12_DIGITS,
         # Постоянное фото продавца из conftest: его id — id самого продавца
@@ -696,7 +723,7 @@ def test_new_avatar_is_marked(client: TestClient) -> None:
 
 
 # Решения, принятые до появления фото: сравнивать не с чем — ни меток,
-# ни «изменилось: фото»
+# ни «изменилось: фото». И не «текст и фото не изменились»: фото в копии нет
 def test_decisions_made_before_photos_do_not_mark_anything(client: TestClient) -> None:
     trade_point_id, product_id = _seller_with_pending_product(client)
     _admin_signs_in(client)
@@ -709,6 +736,21 @@ def test_decisions_made_before_photos_do_not_mark_anything(client: TestClient) -
     _admin_signs_in(client)
     html = client.get(PRODUCT_QUEUE).text
     assert set(_photos_to_check(html).values()) == {False}
+    assert "Из записанного в прошлой проверке ничего не изменилось." in html
+    assert "Текст и фото не изменились." not in html
+
+
+# Полная копия без правок — «текст и фото не изменились»
+def test_unchanged_complete_copy_says_nothing_changed(client: TestClient) -> None:
+    trade_point_id, product_id = _seller_with_pending_product(client)
+    _admin_signs_in(client)
+    _reject_product(client, product_id)
+    _seller_signs_in(client)
+
+    _edit_product(client, trade_point_id, product_id)
+
+    _admin_signs_in(client)
+    html = client.get(PRODUCT_QUEUE).text
     assert "Текст и фото не изменились." in html
 
 

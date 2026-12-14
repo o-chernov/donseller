@@ -1,0 +1,12 @@
+{% from "site/templates/support_contacts.html" import support_email, support_telegram -%}
+Здравствуйте!
+
+Акция «{{ campaign_title }}» отменена, и место в ней больше не действует.
+{% if note %}
+Пояснение администрации: {{ note }}
+{% endif %}
+Есть вопросы? Напишите нам — разберёмся:
+Почта: {{ support_email }}
+Telegram: @{{ support_telegram }}
+
+Donseller

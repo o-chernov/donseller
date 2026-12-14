@@ -1,0 +1,16 @@
+{# Значок акции у точки: название, подсказка при наведении (title),
+   на телефоне — по нажатию (окно popover, без JavaScript). Название
+   и подсказку админ меняет в одном месте — в акции. key — уникальная
+   часть id окна на странице #}
+{% macro campaign_badge(title, hint, key) -%}
+  <button class="campaign-badge" type="button" popovertarget="campaign-hint-{{ key }}" title="{{ hint }}">{{ title }}</button>
+  <div class="dialog campaign-hint" id="campaign-hint-{{ key }}" popover role="dialog" aria-labelledby="campaign-hint-title-{{ key }}">
+    <div class="dialog__form">
+      <h2 class="dialog__title" id="campaign-hint-title-{{ key }}">{{ title }}</h2>
+      <p class="dialog__text">{{ hint }}</p>
+      <div class="dialog__actions">
+        <button class="button button--secondary" type="button" popovertarget="campaign-hint-{{ key }}" popovertargetaction="hide">Понятно</button>
+      </div>
+    </div>
+  </div>
+{%- endmacro %}

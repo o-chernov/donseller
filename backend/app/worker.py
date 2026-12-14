@@ -20,7 +20,13 @@ from app.modules.catalog.domain.product_photo import ProductPhoto
 from app.modules.catalog.domain.trade_point import TradePoint
 from app.modules.catalog.domain.trade_point_photo import TradePointPhoto
 from app.modules.photos.features.delete_unused_photos.service import delete_unused_photos
+from app.modules.seller_app.subscribers.send_campaign_cancelled_notice import (
+    send_campaign_cancelled_notice,
+)
 from app.modules.seller_app.subscribers.send_moderation_notice import send_moderation_notice
+from app.modules.seller_app.subscribers.send_place_awarded_notice import send_place_awarded_notice
+from app.modules.seller_campaigns.domain.events import SellerCampaignEvent
+from app.modules.seller_campaigns.features.award_places.service import award_places
 
 # Точка сборки фоновых задач: Celery, кто на какое событие реагирует,
 # расписание. Запуск (deploy/compose.yaml):
@@ -57,6 +63,9 @@ EVENT_SUBSCRIBERS = {
     CatalogEvent.TRADE_POINT_APPROVED: [send_moderation_notice],
     CatalogEvent.TRADE_POINT_REJECTED: [send_moderation_notice],
     CatalogEvent.PRODUCT_REJECTED: [send_moderation_notice],
+    # Акции для продавцов — письмо продавцу
+    SellerCampaignEvent.PLACE_AWARDED: [send_place_awarded_notice],
+    SellerCampaignEvent.CAMPAIGN_CANCELLED: [send_campaign_cancelled_notice],
 }
 
 # Где используются фото. Уборка стирает фото, на которое не ссылается ни одна
@@ -83,6 +92,12 @@ def clean_up_photos() -> None:
     asyncio.run(delete_unused_photos(PHOTO_USAGES, datetime.now(UTC)))
 
 
+# Раздать места в идущих акциях для продавцов
+@celery_app.task(name="seller_campaigns.award_places")
+def award_campaign_places() -> None:
+    asyncio.run(award_places(datetime.now(UTC)))
+
+
 # Ретранслятор — каждые 5 секунд. Запуск живёт 30 секунд: expires — воркер
 # выбросит устаревший запуск, expiration — RabbitMQ сам удалит его из очереди,
 # даже если воркер лежит. Так запуски не копятся, пока воркер не работает
@@ -92,6 +107,10 @@ OUTBOX_RELAY_LIFETIME_SECONDS = 30
 # после запуска»: после каждого выпуска расписание начинается заново
 PHOTO_CLEANUP_MINUTE = 17
 PHOTO_CLEANUP_LIFETIME_SECONDS = 10 * 60
+# Раздача мест в акциях — раз в минуту: продавец ждёт места не дольше
+# минуты, а без новых мест проход — пара лёгких запросов. Запуск живёт
+# минуту: следующий всё равно придёт
+CAMPAIGN_PLACES_LIFETIME_SECONDS = 60
 celery_app.conf.beat_schedule = {
     "relay-outbox": {
         "task": "outbox.relay",
@@ -107,6 +126,14 @@ celery_app.conf.beat_schedule = {
         "options": {
             "expires": PHOTO_CLEANUP_LIFETIME_SECONDS,
             "expiration": PHOTO_CLEANUP_LIFETIME_SECONDS,
+        },
+    },
+    "award-campaign-places": {
+        "task": "seller_campaigns.award_places",
+        "schedule": crontab(),
+        "options": {
+            "expires": CAMPAIGN_PLACES_LIFETIME_SECONDS,
+            "expiration": CAMPAIGN_PLACES_LIFETIME_SECONDS,
         },
     },
 }

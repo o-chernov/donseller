@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from app.modules.auth.domain.user import UserRole
 from app.modules.site.features.account.pages import ACCOUNT_MENU_BY_ROLE
-from conftest import find_input, has_post_form, parse_page, register, sign_in_as
+from conftest import find_input, has_post_form, parse_page, query, register, sign_in_as
 
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
 
@@ -20,7 +20,11 @@ ACCOUNT_PATHS = (
 HOME_REDIRECT_BY_ROLE = {"seller": "/account/points", "admin": "/account/users"}
 
 
+# Пока ни один город не подключён, главная — приветствие (с городами — тесты
+# в test_city_landing.py)
 def test_home_page_links_to_register_login_and_privacy(client: TestClient) -> None:
+    query("UPDATE cities SET stage = 'soon'")
+
     response = client.get("/")
 
     assert response.status_code == 200
@@ -246,7 +250,7 @@ def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Редакция от 07.12.2026" in response.text
+    assert "Редакция от 09.12.2026" in response.text
     assert "[" not in response.text
 
 

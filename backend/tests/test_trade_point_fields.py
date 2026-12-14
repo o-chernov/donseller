@@ -316,7 +316,7 @@ def test_edit_form_is_filled_with_new_fields(client: TestClient) -> None:
     assert fields["inn"]["value"] == TEST_INN_12_DIGITS
     # Ссылку при правке не подставляем из названия: она уже опубликована
     assert "data-slug-source" not in html
-    assert "ссылки, адреса, места, примечания, описания, направлений, статуса и ИНН" in html
+    assert "ссылки, города, адреса, места, примечания, описания, направлений, статуса и ИНН" in html
 
 
 def test_trade_point_header_shows_categories_link_and_seller(client: TestClient) -> None:

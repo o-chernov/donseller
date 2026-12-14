@@ -12,6 +12,7 @@ from app.core.rate_limit import InMemoryRateLimiter
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import CurrentUserOrNoneDep
 from app.modules.auth.domain.errors import TooManyAttempts
+from app.modules.auth.domain.user import ROLES_AVAILABLE_AT_REGISTRATION
 from app.modules.auth.features.register.service import register_user
 from app.modules.auth.session_cookie import read_session_token, signed_in_redirect
 
@@ -25,11 +26,16 @@ REGISTRATION_ATTEMPTS_PER_IP = InMemoryRateLimiter(max_attempts=10, window_secon
 router = APIRouter(include_in_schema=False)
 
 
+# ?role=seller — с лендинга «Стать продавцом»: роль уже отмечена. Без
+# параметра или с чужим значением ничего не отмечено — человек выбирает сам
 @router.get("/register", response_class=HTMLResponse)
-async def register_page(request: Request, current_user: CurrentUserOrNoneDep) -> Response:
+async def register_page(
+    request: Request, current_user: CurrentUserOrNoneDep, role: str | None = None
+) -> Response:
     if current_user is not None:
         return RedirectResponse("/account", status_code=303)
-    return render_form_page(request, TEMPLATE, {"form": {}})
+    form = {"role": role} if role in ROLES_AVAILABLE_AT_REGISTRATION else {}
+    return render_form_page(request, TEMPLATE, {"form": form})
 
 
 # Поля формы — строки по умолчанию пустые: проверяет их сервис,
