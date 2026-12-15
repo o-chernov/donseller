@@ -279,3 +279,40 @@ class ProductDescriptionInvalid(AppError):
     code = "CATALOG_PRODUCT_DESCRIPTION_INVALID"
     status_code = 400
     field = "description"
+
+
+class BannerTitleInvalid(AppError):
+    code = "CATALOG_BANNER_TITLE_INVALID"
+    status_code = 400
+    field = "title"
+
+
+class BannerPeriodInvalid(AppError):
+    code = "CATALOG_BANNER_PERIOD_INVALID"
+    status_code = 400
+    field = "last_day"
+
+
+class BannerTargetInvalid(AppError):
+    code = "CATALOG_BANNER_TARGET_INVALID"
+    status_code = 400
+    field = "target"
+
+
+class CustomerPhoneInvalid(AppError):
+    code = "CATALOG_CUSTOMER_PHONE_INVALID"
+    status_code = 400
+    field = "phone"
+
+
+class PhoneRejectionReasonRequired(AppError):
+    code = "CATALOG_PHONE_REJECTION_REASON_REQUIRED"
+    status_code = 400
+    field = "reason"
+
+
+# Старая форма, закрытая точка, пропавший товар и неподтверждённый контакт
+# не должны выдавать покупателю причину недоступности или сам номер.
+class CustomerPhoneUnavailable(AppError):
+    code = "CATALOG_CUSTOMER_PHONE_UNAVAILABLE"
+    status_code = 404

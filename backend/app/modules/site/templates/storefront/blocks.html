@@ -1,0 +1,133 @@
+{% from "catalog/templates/catalog_names.html" import legal_status_name, payment_method_name, price_with_unit, availability_name %}
+{% from "photos/templates/photo_gallery.html" import photo_link, photo_alt %}
+{% from "site/templates/icons.html" import icon %}
+{% from "seller_campaigns/templates/campaign_badge.html" import campaign_badge %}
+
+{% macro hours(point) %}
+  {% if point.today %}
+    {% set span = point.today.current_interval %}
+    {% if span %}
+      <span class="store-open">{% if span.is_round_the_clock %}Круглосуточно{% elif span.closes.hour == 0 and span.closes.minute == 0 %}Открыто до полуночи{% else %}Открыто до {{ span.closes.strftime("%H:%M") }}{% endif %}</span>
+    {% else %}<span class="store-closed">Сейчас закрыто</span>{% endif %}
+  {% endif %}
+{% endmacro %}
+
+{% macro actions(point) %}
+  {% if phone_action or canonical_url %}
+    <div class="store-actions">
+      {% if phone_action %}
+        <form action="/{{ point.slug }}/phone" method="post" data-reveal-phone>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="{{ phone_action }}">
+          <button type="submit" class="button button--primary">{{ icon("phone") }}Показать телефон</button>
+        </form>
+      {% endif %}
+      {% if canonical_url %}
+        <a class="store-share" href="{{ canonical_url }}" data-share-url="{{ canonical_url }}">{{ icon("share") }}<span>Поделиться</span></a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro shop(point, details) %}
+  <section class="store-identity">
+    <span class="store-avatar">{% if point.avatar %}<img src="{{ point.avatar.small_url }}" alt="">{% else %}{{ point.name[:1] }}{% endif %}</span>
+    <div class="store-name">
+      <h1>{{ point.name }}</h1>
+      {{ hours(point) }}
+      {% for badge in point.badges %}{{ campaign_badge(badge.title, badge.hint, "shop-" ~ loop.index) }}{% endfor %}
+    </div>
+    <button class="store-info" popovertarget="store-details">О магазине</button>
+    <div class="dialog store-details" id="store-details" popover role="dialog" aria-label="О магазине">
+      <button class="store-info" popovertarget="store-details" popovertargetaction="hide" aria-label="Закрыть">{{ icon("close") }}</button>
+      <h2>{{ point.name }}</h2>
+      {% if details.description %}<p class="store-copy">{{ details.description }}</p>{% endif %}
+      {% if details.photos %}
+        <div class="store-photos" data-photo-gallery>
+          {% for photo in details.photos %}{{ photo_link(photo, photo.medium_url, photo_alt(point.name, loop.index), "store-photo") }}{% endfor %}
+        </div>
+      {% endif %}
+      <p>{{ point.city_name }}{% if point.address %}, {{ point.address }}{% endif %}</p>
+      {% if details.location_details %}<p>{{ details.location_details }}</p>{% endif %}
+      {% if details.hours.has_working_day() %}
+        <h3>Часы работы</h3>
+        {% for day in details.hours.days %}
+          <div class="store-day"><span>{{ ("Пн","Вт","Ср","Чт","Пт","Сб","Вс")[loop.index0] }}</span>
+            <span>{% for span in day %}
+              {% if span.is_round_the_clock %}Круглосуточно{% else %}{{ span.opens.strftime("%H:%M") }} – {{ span.closes.strftime("%H:%M") }}{% endif %}{{ ", " if not loop.last }}
+            {% else %}Выходной{% endfor %}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+      {% if details.hours_note %}<p>{{ details.hours_note }}</p>{% endif %}
+      {% if details.payment_methods %}
+        <h3>Оплата</h3>
+        {% for method in details.payment_methods %}{{ payment_method_name(method) }}{{ ", " if not loop.last }}{% endfor %}
+      {% endif %}
+      {% if details.legal_status or details.inn %}
+        <h3>Сведения о продавце</h3>
+        {% if details.legal_status %}<p>{{ legal_status_name(details.legal_status) }}</p>{% endif %}
+        {% if details.inn %}<p>ИНН {{ details.inn }}</p>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% if map_url %}
+    <a class="store-address" rel="noopener noreferrer" target="_blank" href="{{ map_url }}">
+      {{ icon("map-pin") }}{{ point.address }}{% if details.location_details %} · {{ details.location_details }}{% endif %}
+    </a>
+  {% endif %}
+  {{ actions(point) }}
+{% endmacro %}
+
+{% macro banner(offer, slug) %}
+  <a class="store-promo" {% if not preview %}href="/{{ slug }}{% if offer.target.product_id is defined %}/products/{{ offer.target.product_id }}{% else %}?category={{ offer.target.category_id }}#catalog{% endif %}"{% endif %}>
+    <img src="{{ offer.photo.medium_url }}" alt="">
+    <span><strong>{{ offer.title }}</strong><small>По {{ offer.last_day | display_long_date }}</small></span>
+    {{ icon("arrow") }}
+  </a>
+{% endmacro %}
+
+{% macro catalog(products, slug) %}
+  {% set filters = products.filters %}
+  <section id="catalog" aria-label="Товары">
+    {% if products.categories %}
+      <form class="store-search" action="/{{ slug }}#catalog" method="get" role="search">
+        <label>{{ icon("search") }}
+          <input name="q" type="search" maxlength="100" placeholder="Найти товар" aria-label="Поиск по названию" value="{{ filters.search }}"{% if preview %} disabled{% endif %}>
+        </label>
+        {% if filters.category_id %}<input type="hidden" name="category" value="{{ filters.category_id }}">{% endif %}
+        {% if filters.in_stock_only %}<input type="hidden" name="stock" value="1">{% endif %}
+        <select name="order" aria-label="Сортировка"{% if preview %} disabled{% endif %}>
+          {% set labels = {"newest": "Сначала новые", "price_asc": "Сначала дешевле", "price_desc": "Сначала дороже"} %}
+          {% for key in products.available_orders %}
+            <option value="{{ key }}"{% if filters.order == key %} selected{% endif %}>{{ labels[key] }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" aria-label="Применить поиск и сортировку"{% if preview %} disabled{% endif %}>{{ icon("arrow") }}</button>
+      </form>
+      <nav class="store-tags{% if products.categories|length > 3 %} store-tags--many{% endif %}" aria-label="Фильтры товаров">
+        <a {% if not preview %}href="{{ category_links[none] }}"{% endif %}{% if not filters.category_id %} aria-current="true"{% endif %}>Все</a>
+        <a {% if not preview %}href="{{ stock_link }}"{% endif %}{% if filters.in_stock_only %} aria-current="true"{% endif %}>В наличии</a>
+        {% for item in products.categories %}
+          <a {% if not preview %}href="{{ category_links[item.id] }}"{% endif %}{% if filters.category_id == item.id %} aria-current="true"{% endif %}>{{ item.name }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+    {% if previous %}<a href="{{ previous }}">К предыдущим товарам</a>{% endif %}
+    {% if products.items %}
+      <div class="store-grid">
+        {% for product in products.items %}
+          <a class="store-tile" id="product-{{ product.id }}" {% if not preview %}href="/{{ slug }}/products/{{ product.id }}{{ product_query }}"{% endif %}>
+            <img src="{{ product.main_photo.medium_url }}" alt="" decoding="async"{% if loop.index > 4 %} loading="lazy"{% endif %}>
+            <strong>{{ price_with_unit(product.price, product.price_unit) }}</strong>
+            <span>{{ product.name }}</span>
+            <small class="{{ 'store-stock' if product.availability == 'in_stock' else 'store-sold' }}">{{ availability_name(product.availability) }}</small>
+          </a>
+        {% endfor %}
+      </div>
+      {% if more %}<a class="button button--secondary store-more" href="{{ more }}">Показать ещё</a>{% endif %}
+    {% elif products.categories %}
+      <p>По вашему запросу ничего не найдено. <a href="/{{ slug }}#catalog">Сбросить фильтры</a></p>
+    {% else %}<p class="store-empty">Товары пока не добавлены</p>{% endif %}
+  </section>
+{% endmacro %}

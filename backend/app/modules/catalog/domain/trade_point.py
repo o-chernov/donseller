@@ -156,6 +156,8 @@ class TradePoint(Base):
     description: Mapped[str | None] = mapped_column(String(DESCRIPTION_MAX_LENGTH))
     legal_status: Mapped[LegalStatus | None]
     inn: Mapped[str | None] = mapped_column(String(INN_MAX_LENGTH))
+    # None у старых точек — показывать первое фото. Флаг не входит в снимок модерации.
+    cover_enabled: Mapped[bool | None]
     # Аватарка — по желанию. Без каскада: база не даст стереть фото, пока оно
     # стоит аватаркой. Индекс — уборка ищет, используется ли фото
     avatar_photo_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("photos.id"), index=True)
@@ -189,6 +191,10 @@ class TradePoint(Base):
     avatar: Mapped[Photo | None] = relationship(lazy="raise")
     # Город: от его этапа зависит, проверяют ли точку и видна ли она
     city: Mapped[City] = relationship(lazy="raise")
+
+    @property
+    def show_cover(self) -> bool:
+        return self.cover_enabled is not False
 
 
 # Загрузить вместе с точками всё, что показывают и проверяют: направления,

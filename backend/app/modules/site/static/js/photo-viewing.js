@@ -33,5 +33,14 @@ export const openPhotoViewer = async (photos, startIndex, { onClose }) => {
   });
   viewer.on("close", onClose);
   viewer.init();
-  return () => viewer.close();
+  const close = () => viewer.close();
+  return () => {
+    // Во время открытия библиотека игнорирует close(). Сохраняем нажатие
+    // «Назад» и закрываем просмотр сразу после завершения анимации.
+    if (viewer.opener.isOpening) {
+      viewer.on("openingAnimationEnd", () => queueMicrotask(close));
+    } else {
+      close();
+    }
+  };
 };

@@ -22,6 +22,7 @@
           <img class="logo__mark" src="{{ url_for('static', path='img/logo-mark.svg') }}" alt="" width="32" height="32" />
           <span class="logo__name">Donseller</span>
         </a>
+        {% block site_navigation %}
         <nav class="site-navigation" aria-label="Основное меню">
           {% if current_user %}
             <a class="site-navigation__link" href="/account"{% if current_page == "account" %} aria-current="page"{% endif %}>Кабинет</a>
@@ -34,6 +35,7 @@
             <a class="button button--primary button--small" href="/register"{% if current_page == "register" %} aria-current="page"{% endif %}>Регистрация</a>
           {% endif %}
         </nav>
+        {% endblock %}
       </div>
     </header>
 

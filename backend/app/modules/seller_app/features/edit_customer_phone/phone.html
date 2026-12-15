@@ -1,0 +1,35 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import form_error_notices, field_error %}
+{% from "site/templates/admin_note.html" import admin_note %}
+{% set page_title = "Телефон для покупателей" %}
+{% block section %}
+  <div class="panel">
+    <p>После подтверждения администратором любой посетитель сможет открыть номер на витрине и страницах товаров. Номер из аккаунта сюда не переносится. <a href="/privacy">Политика конфиденциальности</a></p>
+    {% if contact.status == "pending" %}<p class="notice notice--warning">Ожидает подтверждения</p>
+    {% elif contact.status == "approved" %}<p class="notice notice--success">Номер подтверждён</p>
+    {% elif contact.status == "rejected" %}{{ admin_note("Номер отклонён", contact.rejection_reason) }}{% endif %}
+    <form class="form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {{ form_error_notices(form_errors) }}
+      <label class="form-field">Номер с кодом страны
+        <input class="form-field__input" type="tel" name="phone" value="{{ value }}" autocomplete="off" maxlength="40" required>
+      </label>
+      {{ field_error(field_errors, "phone") }}
+      <p class="form-field__hint">При замене прежний номер сразу скроется. Новый номер нужно подтвердить.</p>
+      <button class="button button--primary" type="submit">Сохранить</button>
+    </form>
+    {% if contact.phone %}
+      <button class="button-link" popovertarget="remove-contact">Убрать телефон</button>
+      <div class="dialog" popover id="remove-contact">
+        <form method="post" class="dialog__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="remove_revision" value="{{ contact.revision }}">
+          <p>Убрать номер со всех страниц магазина?</p>
+          <button type="submit" class="button button--danger-outline">Убрать номер</button>
+          <button type="button" class="button button--secondary" popovertarget="remove-contact">Отмена</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+  <a href="/account/points/{{ contact.trade_point_id }}#storefront">К витрине</a>
+{% endblock %}

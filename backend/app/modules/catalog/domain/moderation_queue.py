@@ -8,6 +8,7 @@ from app.modules.catalog.domain.allowed_trade_point import (
 )
 from app.modules.catalog.domain.moderation import ModerationStatus
 from app.modules.catalog.domain.product import Product
+from app.modules.catalog.domain.storefront import public_trade_point_condition
 from app.modules.catalog.domain.trade_point import TradePoint
 
 # Очередь проверки: записи «на проверке», старые первыми — по времени отправки.
@@ -40,8 +41,7 @@ def products_awaiting_moderation() -> Select[Product]:
         .where(
             Product.moderation_status == ModerationStatus.PENDING,
             Product.is_hidden.is_(False),
-            TradePoint.moderation_status == ModerationStatus.APPROVED,
-            allowed_trade_point_condition(),
+            public_trade_point_condition(),
         )
         .order_by(Product.moderation_requested_at, Product.id)
     )

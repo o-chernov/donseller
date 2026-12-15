@@ -36,6 +36,8 @@ document.addEventListener("click", (event) => {
     return;
   }
   event.preventDefault();
+  // Встроенное окно браузера остаётся поверх полноэкранного просмотра.
+  link.closest("[popover]")?.hidePopover?.();
   const gallery = link.closest("[data-photo-gallery]") ?? link.parentElement;
   const links = Array.from(gallery.querySelectorAll("[data-photo-link]"));
   const photos = links.map((item) => ({

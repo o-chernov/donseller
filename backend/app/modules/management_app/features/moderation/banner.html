@@ -1,0 +1,9 @@
+<p class="moderation-card__meta">Точка «{{ item.trade_point_name }}»</p>
+{% call photo_link(item.photo.view, item.photo.view.medium_url, item.name, "moderation-photos__photo") %}{{ new_photo_mark(item.photo) }}{% endcall %}
+<dl class="moderation-card__fields">
+  {{ text_field("Показ с", item.starts_at | display_datetime) }}
+  {{ text_field("До (не включая)", item.ends_at | display_datetime) }}
+  {{ text_field("Товар" if item.product_id else "Категория", item.target_name) }}
+</dl>
+{{ previous_check_line(item.previous_check, tab) }}
+{{ decision_actions(item, number, "/account/moderation/banners/" ~ item.id, "Афиша появится в указанный срок при наличии товара.", shown, csrf_token, rejection_reasons, comment_max_length) }}

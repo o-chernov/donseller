@@ -4,6 +4,7 @@
 {% from "seller_app/templates/trade_point_header.html" import trade_point_header %}
 {% from "seller_app/templates/product_list.html" import product_filters, product_list %}
 {% from "seller_app/templates/catalog_progress.html" import catalog_progress_block %}
+{% from "seller_app/features/my_trade_point/storefront.html" import storefront_panel %}
 {% set page_title = "Моя точка" %}
 
 {# «Моя точка» (вариант А): сверху шапка точки, ниже фильтр и товары.
@@ -11,6 +12,7 @@
    JS-компонентом, не трогая остальные. page — TradePointPage из сервиса #}
 
 {% block scripts %}
+  <script src="{{ url_for('static', path='js/storefront.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/toggle-form.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/filter-auto-submit.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/photo-viewer.js') }}" type="module"></script>
@@ -19,7 +21,11 @@
 {% block notices %}
   {{ super() }}
   {% set waits_for_city = page.trade_point.is_waiting_for_city %}
-  {% if notice == "trade_point_created" %}
+  {% if notice == "banner_saved" %}
+    <p class="notice notice--success" role="status">Афиша сохранена.</p>
+  {% elif notice == "phone_saved" %}
+    <p class="notice notice--success" role="status">Контакт обновлён.</p>
+  {% elif notice == "trade_point_created" %}
     <p class="notice notice--success" role="status">{{ "Точка создана. Она подождёт подключения города." if waits_for_city else "Точка создана и отправлена на проверку." }}</p>
   {% elif notice == "trade_point_saved" %}
     <p class="notice notice--success" role="status">Изменения сохранены.</p>
@@ -72,6 +78,7 @@
   {% endif %}
 
   {{ trade_point_header(card, weekdays, today) }}
+  {{ storefront_panel(page.storefront, public_url, csrf_token) }}
 
   {% if page.catalog_progress %}
     {{ catalog_progress_block(page.catalog_progress, card) }}

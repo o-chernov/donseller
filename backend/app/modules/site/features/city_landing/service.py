@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.domain.product_category import list_category_thresholds
 from app.modules.cities.domain.city import find_city_by_slug, is_city_connected
+from app.modules.cities.domain.errors import CityNotFound
 from app.modules.seller_campaigns.domain.campaign_run import CampaignRunState
 from app.modules.seller_campaigns.domain.campaign_summary import (
     CampaignSummary,
@@ -38,17 +39,19 @@ class CityLanding:
     max_threshold: int
 
 
-# Лендинг по адресу. Нет такого города или его видеть нельзя — None.
+# Лендинг по адресу. Только отсутствие города разрешает поиск точки.
 # today — сегодняшняя дата по Москве: прошедшую дату открытия не показываем
 async def load_city_landing(
     session: AsyncSession, raw_slug: str, today: date, *, viewer_is_admin: bool
 ) -> CityLanding | None:
+    if not raw_slug.isascii():
+        raise CityNotFound()
     city = await find_city_by_slug(session, raw_slug)
     if city is None:
         return None
     is_public = is_city_connected(city)
     if not is_public and not viewer_is_admin:
-        return None
+        raise CityNotFound()
     prepared: tuple[CampaignSummary, ...] = ()
     if viewer_is_admin:
         prepared = tuple(

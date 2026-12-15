@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from sqlalchemy import ColumnElement, Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.catalog.domain.allowed_trade_point import allowed_trade_point_condition
-from app.modules.catalog.domain.moderation import ModerationStatus
 from app.modules.catalog.domain.product import Product
 from app.modules.catalog.domain.product_category import ProductCategory
-from app.modules.catalog.domain.product_photo import ProductPhoto
+from app.modules.catalog.domain.storefront import (
+    public_trade_point_condition,
+    visible_product_condition,
+)
 from app.modules.catalog.domain.trade_point import TradePoint, trade_point_categories
 
 # Активная точка: одобрена, допущена (продавец не заблокирован, город
@@ -23,14 +24,7 @@ from app.modules.catalog.domain.trade_point import TradePoint, trade_point_categ
 # на повторной проверке после правки не считается: для мест это неважно
 # (место навсегда), а каталогу понадобится — пометка в future-notes.md
 def counted_product_condition() -> ColumnElement[bool]:
-    return and_(
-        Product.moderation_status == ModerationStatus.APPROVED,
-        Product.is_hidden.is_(False),
-        select(ProductPhoto.photo_id)
-        .where(ProductPhoto.product_id == Product.id)
-        .correlate(Product)
-        .exists(),
-    )
+    return visible_product_condition()
 
 
 # Пары (точка, направление), в которых порог набран. Одобрение и допуск
@@ -50,8 +44,7 @@ def active_directions() -> Select[tuple[uuid.UUID, uuid.UUID]]:
             and_(Product.trade_point_id == TradePoint.id, Product.category_id == ProductCategory.id),
         )
         .where(
-            TradePoint.moderation_status == ModerationStatus.APPROVED,
-            allowed_trade_point_condition(),
+            public_trade_point_condition(),
             counted_product_condition(),
         )
         .group_by(TradePoint.id, ProductCategory.id)

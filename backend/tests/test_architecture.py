@@ -291,6 +291,9 @@ VENDOR_DIR = STATIC_DIR / "vendor"
 
 # Пакеты Python и единственный файл, где их можно импортировать
 PYTHON_LIBRARY_ADAPTERS = {
+    "jwt": "app/core/signed_tokens.py",
+    "segno": "app/core/qr_code.py",
+    "reportlab": "app/core/pdf_sign.py",
     "PIL": "app/core/images.py",
     "boto3": "app/core/s3_file_storage.py",
     "botocore": "app/core/s3_file_storage.py",

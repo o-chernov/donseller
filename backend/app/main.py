@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -36,22 +36,45 @@ from app.modules.management_app.features.catalog_settings.pages import (
     router as catalog_settings_router,
 )
 from app.modules.management_app.features.cities.pages import router as cities_router
+from app.modules.management_app.features.moderation.banner_pages import (
+    router as banner_moderation_router,
+)
 from app.modules.management_app.features.moderation.pages import router as moderation_router
+from app.modules.management_app.features.review_customer_phone.pages import (
+    router as review_customer_phone_router,
+)
 from app.modules.management_app.features.users.pages import router as users_router
 from app.modules.seller_app.features.add_product.pages import router as add_product_router
 from app.modules.seller_app.features.create_trade_point.pages import (
     router as create_trade_point_router,
 )
+from app.modules.seller_app.features.download_storefront_sign.pages import (
+    router as download_storefront_sign_router,
+)
+from app.modules.seller_app.features.edit_customer_phone.pages import (
+    router as edit_customer_phone_router,
+)
 from app.modules.seller_app.features.edit_product.pages import router as edit_product_router
+from app.modules.seller_app.features.edit_storefront_banner.pages import (
+    router as edit_storefront_banner_router,
+)
 from app.modules.seller_app.features.edit_trade_point.pages import (
     router as edit_trade_point_router,
 )
 from app.modules.seller_app.features.my_trade_point.pages import router as my_trade_point_router
+from app.modules.seller_app.features.set_storefront_cover.pages import (
+    router as set_storefront_cover_router,
+)
 from app.modules.seller_app.features.upload_photo.api import router as upload_photo_router
 from app.modules.site.features.account.pages import router as account_router
 from app.modules.site.features.city_landing.pages import router as city_landing_router
 from app.modules.site.features.home.pages import router as home_router
+from app.modules.site.features.preview_storefront.pages import (
+    router as preview_storefront_router,
+)
 from app.modules.site.features.privacy.pages import router as privacy_router
+from app.modules.site.features.reveal_phone.pages import router as reveal_phone_router
+from app.modules.site.features.view_product.pages import router as view_product_router
 
 # Статика сайта (CSS, скрипты, картинки). Путь строим от этого файла, чтобы
 # не зависеть от папки, из которой запущено приложение
@@ -126,6 +149,13 @@ app.include_router(my_trade_point_router)
 app.include_router(edit_trade_point_router)
 app.include_router(add_product_router)
 app.include_router(edit_product_router)
+app.include_router(preview_storefront_router)
+app.include_router(set_storefront_cover_router)
+app.include_router(edit_storefront_banner_router)
+app.include_router(edit_customer_phone_router)
+app.include_router(download_storefront_sign_router)
+app.include_router(banner_moderation_router)
+app.include_router(review_customer_phone_router)
 app.include_router(privacy_router)
 # JSON API для скриптов страниц, позже — для мини-приложений
 app.include_router(upload_photo_router)
@@ -170,7 +200,15 @@ async def health(session: SessionDep) -> dict[str, str]:
     return {"status": "ok"}
 
 
-# Лендинг города donseller.ru/<адрес> ловит любое слово на корне сайта,
-# поэтому подключается самым последним: разделы сайта, статика и /health
-# срабатывают раньше. Порядок сверяет тест
+# Страницы с произвольным первым сегментом идут после API и статики.
+# Неизвестный адрес под /api/ должен получить штатную JSON-ошибку до
+# разбора форм и проверки доступа к витрине.
+async def require_page_path(request: Request) -> None:
+    if is_api_request(request):
+        raise HTTPException(status_code=404)
+
+
+app.include_router(view_product_router, dependencies=[Depends(require_page_path)])
+app.include_router(reveal_phone_router, dependencies=[Depends(require_page_path)])
+# Лендинг города и витрина делят последний маршрут на корне сайта.
 app.include_router(city_landing_router)

@@ -3273,3 +3273,8 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
     gap: 12px;
   }
 }
+
+/* Действия со своей витриной в кабинете. */
+.storefront-panel { display: grid; gap: 10px; margin-block: 18px; }
+.storefront-panel h2 { font-size: 1.16rem; }
+.storefront-panel__links { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }

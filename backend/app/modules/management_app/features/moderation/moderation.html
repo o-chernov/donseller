@@ -14,7 +14,7 @@
    и разглядеть телефон или водяной знак. В формах решения — время отправки
    записи на проверку: решение применится, только если продавец с тех пор
    не менял текст и фото. queue — очередь из сервиса, tab — вкладка:
-   trade_point или product #}
+   trade_point, product или storefront_banner #}
 
 {% block scripts %}
   <script src="{{ url_for('static', path='js/photo-viewer.js') }}" type="module"></script>
@@ -80,6 +80,11 @@
     страна-изготовитель
   {%- elif field == "photos" -%}
     фото
+  {%- elif field == "title" -%}заголовок
+  {%- elif field == "starts_at" -%}начало
+  {%- elif field == "ends_at" -%}окончание
+  {%- elif field == "product_id" -%}товар
+  {%- elif field == "category_id" -%}категория
   {%- elif field == "avatar" -%}
     аватарка
   {%- endif -%}
@@ -91,9 +96,9 @@
     <p class="moderation-card__previous">
       Прошлая проверка {{ check.decided_at | display_datetime }}:
       {% if check.verdict == "approved" -%}
-        {{ "одобрена" if tab == "trade_point" else "одобрен" }}.
+        {{ "одобрена" if tab != "product" else "одобрен" }}.
       {%- else -%}
-        {{ "отклонена" if tab == "trade_point" else "отклонён" }} — {{ rejection_reason_name(check.reason) }}{% if check.comment %} ({{ check.comment }}){% endif %}.
+        {{ "отклонена" if tab != "product" else "отклонён" }} — {{ rejection_reason_name(check.reason) }}{% if check.comment %} ({{ check.comment }}){% endif %}.
       {%- endif %}
       {% if check.changed_fields -%}
         Изменилось: {% for field in check.changed_fields %}{{ content_field_name(field) }}{% if not loop.last %}, {% endif %}{% endfor %}.
@@ -162,7 +167,11 @@
 
 {% block notices %}
   {{ super() }}
-  {% if notice == "trade_point_approved" %}
+  {% if notice == "banner_approved" %}
+    <p class="notice notice--success">Афиша одобрена.</p>
+  {% elif notice == "banner_rejected" %}
+    <p class="notice notice--success">Афиша отклонена.</p>
+  {% elif notice == "trade_point_approved" %}
     <p class="notice notice--success" role="status">Точка одобрена. Продавец получит письмо: теперь можно добавлять товары.</p>
   {% elif notice == "trade_point_rejected" %}
     <p class="notice notice--success" role="status">Точка отклонена. Продавец увидит причину в кабинете и получит письмо.</p>
@@ -180,8 +189,10 @@
   <nav class="section-tabs" aria-label="Что проверять">
     <a class="section-tabs__link" href="/account/moderation"{% if tab == "trade_point" %} aria-current="page"{% endif %}>Точки <span class="section-tabs__count">{{ queue.counts.trade_points }}</span></a>
     <a class="section-tabs__link" href="/account/moderation/products"{% if tab == "product" %} aria-current="page"{% endif %}>Товары <span class="section-tabs__count">{{ queue.counts.products }}</span></a>
+    <a class="section-tabs__link" href="/account/moderation/banners"{% if tab == "storefront_banner" %} aria-current="page"{% endif %}>Афиши <span class="section-tabs__count">{{ queue.counts.banners }}</span></a>
   </nav>
 
+  <p><a href="/account/customer-phones">Подтверждение телефонов</a></p>
   {% set waiting = queue.counts.trade_points_waiting_for_city %}
   {% if tab == "trade_point" and waiting %}
     <p class="account__lead">Ещё {{ waiting }} {{ plural(waiting, "точка ждёт", "точки ждут", "точек ждут") }} подключения города — в очередь они попадут после «Начать набор» в <a href="/account/cities">«Городах»</a>.</p>
@@ -213,7 +224,7 @@
             </dl>
             {{ previous_check_line(item.previous_check, tab) }}
             {{ decision_actions(item, number, "/account/moderation/trade-points/" ~ item.id, "Продавец сможет добавлять товары и получит письмо.", shown, csrf_token, rejection_reasons, comment_max_length) }}
-          {% else %}
+          {% elif tab == "product" %}
             <p class="moderation-card__meta">{{ item.category_name }} · {{ price_with_unit(item.price, item.price_unit) }}</p>
             <p class="moderation-card__meta">Точка «{{ item.trade_point_name }}» · {{ trade_point_kind_name(item.trade_point_kind) }} · {{ item.city_name }} · {{ item.seller_email }}</p>
             {{ photos_to_check(item, none) }}
@@ -228,6 +239,8 @@
             </dl>
             {{ previous_check_line(item.previous_check, tab) }}
             {{ decision_actions(item, number, "/account/moderation/products/" ~ item.id, "Продавец увидит в кабинете статус «Одобрен».", shown, csrf_token, rejection_reasons, comment_max_length) }}
+          {% elif tab == "storefront_banner" %}
+            {% include "management_app/features/moderation/banner.html" %}
           {% endif %}
         </li>
       {% endfor %}
@@ -239,7 +252,7 @@
     <div class="panel empty-state">
       <span class="empty-state__icon">{{ icon("shield") }}</span>
       <h2 class="empty-state__title">Всё проверено</h2>
-      <p class="empty-state__text">{% if tab == "trade_point" %}Точек на проверке нет.{% else %}Товаров на проверке нет.{% endif %}</p>
+      <p class="empty-state__text">{% if tab == "trade_point" %}Точек на проверке нет.{% elif tab == "product" %}Товаров на проверке нет.{% elif tab == "storefront_banner" %}Афиш на проверке нет.{% endif %}</p>
     </div>
   {% endif %}
 {% endblock %}

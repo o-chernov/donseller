@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -10,6 +10,7 @@ from starlette.responses import Response
 
 from app.core.csrf import csrf_token_for
 from app.core.errors import AppError
+from app.core.local_time import DISPLAY_TIMEZONE
 
 # Шаблоны страниц сайта: их рисуют входы pages.py. Письма собирает свой
 # движок — core/email_templating.py, от страниц он не зависит.
@@ -26,11 +27,6 @@ def _csrf_context(request: Request) -> dict[str, str]:
 
 
 templates = Jinja2Templates(directory=TEMPLATES_ROOT_DIR, context_processors=[_csrf_context])
-
-# Время для людей — по Москве: в Донецке и городах ДНР то же время.
-# Летнего времени в Москве нет с 2014 года, поэтому смещение постоянное.
-# В базе и в коде время — UTC, пояс нужен только для показа
-DISPLAY_TIMEZONE = timezone(timedelta(hours=3))
 
 
 # Дата и время для страниц: «02.12.2026 18:40»

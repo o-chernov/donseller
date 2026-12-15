@@ -1,0 +1,31 @@
+{% extends "site/templates/base.html" %}
+{% from "site/templates/icons.html" import icon %}
+{% set body_class = "store-page" %}
+{% set point = page.point if page is defined else data.point %}
+
+{% block site_navigation %}
+  <span class="store-city">{{ icon("map-pin") }}{{ point.city_name }}</span>
+{% endblock %}
+
+{% block meta %}
+  <link rel="stylesheet" href="{{ url_for('static', path='css/storefront.css') }}">
+  <meta name="robots" content="noindex">
+  {% if canonical_url %}
+    {% set title = page.product.name ~ " · " ~ point.name if page is defined else point.name %}
+    {% set description = page.description if page is defined else data.details.description %}
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:url" content="{{ canonical_url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{{ title }}">
+    {% if description %}
+      <meta name="description" content="{{ description | truncate(160) }}">
+      <meta property="og:description" content="{{ description | truncate(160) }}">
+    {% endif %}
+    {% if sharing_image %}<meta property="og:image" content="{{ sharing_image }}">{% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/photo-viewer.js') }}" type="module"></script>
+  <script src="{{ url_for('static', path='js/storefront.js') }}" defer></script>
+{% endblock %}

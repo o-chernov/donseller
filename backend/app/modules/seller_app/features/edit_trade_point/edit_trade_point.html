@@ -27,6 +27,7 @@
     {{ rejection_block(edit_form.rejection, "Точка не прошла проверку", "Исправьте данные ниже и сохраните — точка снова уйдёт на проверку.") }}
   {% endif %}
   <div class="panel">
+    <p class="notice notice--warning">Если меняете ссылку точки, замените распечатанную QR-табличку. Старый адрес перестанет вести в ваш магазин.</p>
     {{ trade_point_form(
       point_path ~ "/edit", edit_form.values, avatar_field, photo_field, edit_form.cities, edit_form.categories, choices, csrf_token, form_errors, field_errors,
       "Сохранить",

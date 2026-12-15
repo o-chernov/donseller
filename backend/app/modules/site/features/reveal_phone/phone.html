@@ -1,0 +1,16 @@
+{% extends "site/templates/base.html" %}
+{% block title %}Телефон магазина — Donseller{% endblock %}
+{% block meta %}<meta name="robots" content="noindex" />{% endblock %}
+{% block content %}
+  <section class="panel">
+    <h1>Телефон магазина</h1>
+    {% if phone %}
+      <p><a class="button" href="tel:{{ phone }}">{{ phone }}</a></p>
+      <a href="/{{ slug }}">К магазину</a>
+    {% elif status == 429 %}
+      <p>Слишком много запросов. Попробуйте через минуту.</p>
+    {% else %}
+      <p>Номер недоступен. Вернитесь на предыдущую страницу и обновите её.</p>
+    {% endif %}
+  </section>
+{% endblock %}

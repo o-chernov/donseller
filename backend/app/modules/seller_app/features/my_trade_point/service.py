@@ -50,6 +50,9 @@ from app.modules.catalog.domain.trade_point import (
     is_waiting_for_city,
 )
 from app.modules.photos.domain.photo import PhotoView, photo_view
+from app.modules.seller_app.features.my_trade_point import (
+    storefront as storefront_panel,
+)
 from app.modules.seller_campaigns.domain.campaign_award import find_campaigns_with_inn
 from app.modules.seller_campaigns.domain.campaign_summary import (
     CampaignSummary,
@@ -240,6 +243,7 @@ class CatalogProgress:
 
 @dataclass(frozen=True)
 class TradePointPage:
+    storefront: storefront_panel.StorefrontPanel
     trade_point: TradePointCard
     can_add_products: bool
     # None — точка не одобрена или ждёт город
@@ -300,6 +304,7 @@ async def load_trade_point_page(
     seller_id: uuid.UUID,
     trade_point_id: uuid.UUID | None,
     filters: ProductFilters,
+    now: datetime,
 ) -> TradePointPage:
     trade_point = await find_seller_trade_point(
         session, seller_id, trade_point_id, with_details=True
@@ -365,6 +370,9 @@ async def load_trade_point_page(
     )
 
     return TradePointPage(
+        storefront=await storefront_panel.load_storefront_panel(
+            session, trade_point, now, storefront_panel.PHONE_REVEAL_SUMMARY
+        ),
         trade_point=TradePointCard(
             id=trade_point.id,
             avatar=photo_view(trade_point.avatar) if trade_point.avatar is not None else None,

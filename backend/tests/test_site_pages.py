@@ -250,7 +250,7 @@ def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Редакция от 09.12.2026" in response.text
+    assert "Редакция от 14.12.2026" in response.text
     assert "[" not in response.text
 
 

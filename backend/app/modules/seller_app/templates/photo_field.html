@@ -43,7 +43,7 @@
 
 {# what — «к товару», «к точке»; optional_kinds — типы точки, для которых
    фото необязательны (trade-point-kind.js) #}
-{% macro photo_field(field, field_errors, hint, what, optional_kinds=()) -%}
+{% macro photo_field(field, field_errors, hint, what, optional_kinds=(), tariff_limit=true) -%}
   <div class="photo-field" role="group" aria-labelledby="photo_ids-label" data-photo-field data-min-count="{{ field.min_count }}" data-max-count="{{ field.max_count }}" data-max-side="{{ field.max_side }}" data-min-short-side="{{ field.min_short_side }}"{% if optional_kinds %} data-optional-for-kinds="{{ optional_kinds | join(' ') }}"{% endif %}{% if field.tiles | length >= field.max_count %} data-full{% endif %} aria-describedby="photo_ids-hint{% if field_errors.photo_ids %} photo_ids-error{% endif %}">
     <div class="photo-field__head">
       <p class="form-field__label" id="photo_ids-label">Фото{% if optional_kinds %} <span class="form-field__optional" data-optional-mark>(без точки — необязательно)</span>{% endif %}</p>
@@ -72,6 +72,7 @@
       </li>
 
       {# Предел тарифа: вместо кнопок — замок «Pro» и окно с объяснением #}
+      {% if tariff_limit %}
       <li class="photo-limit">
         <button class="photo-limit__button" type="button" popovertarget="photo-limit-dialog">{{ icon("lock") }}<span>Больше фото</span><span class="pro-badge">Pro</span></button>
         <div class="dialog" id="photo-limit-dialog" popover role="dialog" aria-labelledby="photo-limit-dialog-title">
@@ -84,6 +85,7 @@
           </div>
         </div>
       </li>
+      {% endif %}
     </ul>
 
     <template data-photo-tile-template>{{ photo_tile(none, "") }}</template>

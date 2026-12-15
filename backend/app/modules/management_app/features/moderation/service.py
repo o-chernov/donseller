@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.modules.auth.domain.user import User
 from app.modules.catalog.domain.errors import ModerationItemChanged
@@ -40,7 +40,17 @@ from app.modules.catalog.domain.product import (
     product_moderation_subject,
     product_photos,
 )
-from app.modules.catalog.domain.product_category import list_category_options
+from app.modules.catalog.domain.product_category import (
+    ProductCategory,
+    list_category_options,
+)
+from app.modules.catalog.domain.storefront_banner import (
+    StorefrontBanner,
+    banner_moderated_content,
+    banner_moderation_subject,
+    banners_awaiting_moderation,
+    lock_banner_for_moderation,
+)
 from app.modules.catalog.domain.trade_point import (
     TradePoint,
     TradePointKind,
@@ -137,6 +147,7 @@ class ProductToCheck:
 class QueueCounts:
     trade_points: int
     products: int
+    banners: int
     # Точки в неподключённых городах: в очередь попадут после «Начать набор».
     # Без этого числа пустая очередь удивляла бы
     trade_points_waiting_for_city: int
@@ -155,6 +166,60 @@ class ProductQueue:
     items: tuple[ProductToCheck, ...]
     has_more: bool
     counts: QueueCounts
+
+
+@dataclass(frozen=True)
+class BannerToCheck:
+    """Версия афиши в очереди. Номер для покупателей проверяется отдельно."""
+
+    id: uuid.UUID
+    trade_point_name: str
+    name: str
+    photo: PhotoToCheck
+    starts_at: datetime
+    ends_at: datetime
+    product_id: uuid.UUID | None
+    category_id: uuid.UUID | None
+    target_name: str
+    requested_at: datetime
+    previous_check: PreviousCheck | None
+
+
+@dataclass(frozen=True)
+class BannerQueue:
+    items: tuple[BannerToCheck, ...]
+    has_more: bool
+    counts: QueueCounts
+
+
+async def load_banner_queue(session: AsyncSession, shown: int) -> BannerQueue:
+    """Для AdminDep загрузить порцию banners_awaiting_moderation и прошлые решения.
+
+    Фотографии и предыдущие решения выбирать сразу для порции.
+    Только чтение.
+    """
+    rows = (await session.execute(
+        banners_awaiting_moderation()
+        .outerjoin(Product, Product.id == StorefrontBanner.product_id)
+        .outerjoin(ProductCategory, ProductCategory.id == StorefrontBanner.category_id)
+        .add_columns(TradePoint.name, Product.name, ProductCategory.name)
+        .options(joinedload(StorefrontBanner.photo)).limit(shown + 1)
+    )).all()
+    decisions = await find_latest_decisions(
+        session, ModeratedItemKind.STOREFRONT_BANNER, [row[0].id for row in rows[:shown]]
+    )
+    items = []
+    for banner, point_name, product_name, category_name in rows[:shown]:
+        content = banner_moderated_content(banner)
+        decision = decisions.get(banner.id)
+        items.append(BannerToCheck(
+            id=banner.id, trade_point_name=point_name, name=banner.title,
+            photo=_photo_to_check(banner.photo, _unseen_photo_ids(decision, content)),
+            starts_at=banner.starts_at, ends_at=banner.ends_at, product_id=banner.product_id,
+            category_id=banner.category_id, target_name=product_name or category_name,
+            requested_at=banner.moderation_requested_at, previous_check=_previous_check(decision, content),
+        ))
+    return BannerQueue(tuple(items), len(rows) > shown, await _count_queues(session))
 
 
 # Какие фото проверяющий ещё не видел. Первая проверка — новое всё, и метки
@@ -192,7 +257,7 @@ def _previous_check(
     )
 
 
-async def _count(session: AsyncSession, statement: Select[TradePoint] | Select[Product]) -> int:
+async def _count(session: AsyncSession, statement: Select[TradePoint] | Select[Product] | Select[StorefrontBanner]) -> int:
     return await session.scalar(
         select(func.count()).select_from(statement.order_by(None).subquery())
     ) or 0
@@ -202,6 +267,7 @@ async def _count_queues(session: AsyncSession) -> QueueCounts:
     return QueueCounts(
         trade_points=await _count(session, trade_points_awaiting_moderation()),
         products=await _count(session, products_awaiting_moderation()),
+        banners=await _count(session, banners_awaiting_moderation()),
         trade_points_waiting_for_city=await count_trade_points_waiting_for_city(session),
     )
 
@@ -425,4 +491,42 @@ async def reject_product(
         requested_at,
         _admin(admin_id),
     )
+    await session.commit()
+
+
+async def approve_banner(
+    session: AsyncSession,
+    admin_id: uuid.UUID,
+    banner_id: uuid.UUID | None,
+    raw_requested_at: str,
+) -> None:
+    """Вызвать lock_banner_for_moderation и record_approval для проверенной версии.
+
+    Использовать _parse_requested_at, banner_moderation_subject и _admin.
+    Неверная версия или потеря цели дают ModerationItemChanged. Статус и
+    журнал фиксировать одним commit. Повтор не пишет решение или событие.
+    """
+    requested_at = _parse_requested_at(raw_requested_at)
+    banner, seller_id = await lock_banner_for_moderation(session, banner_id)
+    record_approval(session, banner_moderation_subject(banner, seller_id), requested_at, _admin(admin_id))
+    await session.commit()
+
+
+async def reject_banner(
+    session: AsyncSession,
+    admin_id: uuid.UUID,
+    banner_id: uuid.UUID | None,
+    raw_requested_at: str,
+    raw_reason: str,
+    raw_comment: str,
+) -> None:
+    """Проверить отказ через parse_rejection для вида афиши либо ValidationFailed.
+
+    Те же блокировки и проверка версии, что при одобрении. Вызвать
+    record_rejection и завершить транзакцию. Писем о товаре и точке нет.
+    """
+    requested_at = _parse_requested_at(raw_requested_at)
+    rejection = parse_rejection(ModeratedItemKind.STOREFRONT_BANNER, raw_reason, raw_comment)
+    banner, seller_id = await lock_banner_for_moderation(session, banner_id)
+    record_rejection(session, banner_moderation_subject(banner, seller_id), rejection, requested_at, _admin(admin_id))
     await session.commit()

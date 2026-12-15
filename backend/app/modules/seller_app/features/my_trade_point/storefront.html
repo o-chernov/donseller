@@ -1,0 +1,51 @@
+{% from "site/templates/messages.html" import plural %}
+{% macro banner_message(reason, status) %}
+  {% set messages = {
+    "point_unavailable": "Витрина временно недоступна.",
+    "disabled": "Показ афиши выключен.",
+    "not_started": "Показ начнётся в выбранный день.",
+    "expired": "Срок показа закончился.",
+    "missing_target": "Выберите новую цель афиши.",
+    "target_unavailable": "В продаже нет доступных товаров по ссылке."
+  } %}
+  {% if reason == "not_approved" %}<p>{{ "Афиша отклонена." if status == "rejected" else "Афиша на проверке." }}</p>
+  {% elif reason %}<p>{{ messages[reason] }}</p>{% endif %}
+{% endmacro %}
+
+{% macro switch(path, label, enabled, token) %}
+  <form method="post" class="inline-form" action="{{ path }}">
+    <input type="hidden" name="csrf_token" value="{{ token }}">
+    <button class="button-link" name="enabled" value="{{ 0 if enabled else 1 }}">{{ "Скрыть" if enabled else "Показать" }} {{ label }}</button>
+  </form>
+{% endmacro %}
+
+{% macro storefront_panel(panel, public_url, csrf_token) %}
+  {% set path = "/account/points/" ~ panel.trade_point_id %}
+  <section class="panel storefront-panel" id="storefront">
+    <h2>Витрина</h2>
+    <div class="storefront-panel__links">
+      <a href="{{ path }}/preview">Предпросмотр</a>
+      {% if public_url %}
+        <a href="{{ public_url }}">Открыть витрину</a>
+        <a href="{{ public_url }}" data-share-url="{{ public_url }}" data-copy-only>Скопировать ссылку</a>
+        <a href="{{ path }}/qr.pdf">Скачать QR-табличку</a>
+      {% endif %}
+    </div>
+    {% if public_url %}<p class="form-field__hint">При смене адреса витрины распечатайте новую табличку.</p>{% endif %}
+    <div class="storefront-panel__links">
+      {{ switch(path ~ "/cover", "обложку", panel.cover_enabled, csrf_token) }}
+      <a href="{{ path }}/banner">{{ "Создать афишу" if panel.banner_enabled is none else "Изменить афишу" }}</a>
+      {% if panel.banner_enabled is not none %}
+        {{ switch(path ~ "/banner/visibility", "афишу", panel.banner_enabled, csrf_token) }}
+      {% endif %}
+    </div>
+    {{ banner_message(panel.banner_hidden_reason, panel.banner_status) }}
+    <p><a href="{{ path }}/phone">Телефон для покупателей</a>
+      {% if panel.phone_status == "pending" %} · На проверке{% elif panel.phone_status == "rejected" %} · Отклонён{% elif panel.phone_status == "approved" %} · Подтверждён{% endif %}
+    </p>
+    {% set labels = {"total": "Показали телефон", "storefront": "На витрине", "product": "В карточках"} %}
+    {% for metric in panel.metrics %}
+      <p class="form-field__hint">{{ labels.get(metric.key, metric.key) }} с {{ panel.month | display_date }} — {{ metric.count }} {{ plural(metric.count, "раз", "раза", "раз") }}</p>
+    {% endfor %}
+  </section>
+{% endmacro %}

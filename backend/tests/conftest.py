@@ -69,11 +69,16 @@ from app.modules.seller_app.subscribers import (  # noqa: E402
     send_moderation_notice,
     send_place_awarded_notice,
 )
+from app.modules.site.features.reveal_phone.pages import PHONE_REVEALS_PER_IP  # noqa: E402
 from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
 
 # Справочники (регионы, города, категории) заполняет миграция — их не очищаем,
 # а возвращаем к исходному виду (_reset_database)
 APPLICATION_TABLES = (
+    "storefront_banners",
+    "trade_point_phones",
+    "phone_reveal_counts",
+    "used_phone_reveal_actions",
     "seller_campaign_awards",
     "seller_campaign_places",
     "seller_campaign_runs",
@@ -95,6 +100,7 @@ APPLICATION_TABLES = (
     "users",
 )
 RATE_LIMITERS = (
+    PHONE_REVEALS_PER_IP,
     CODE_RESENDS_PER_USER,
     CONFIRMATION_RESENDS_PER_USER,
     CURRENT_PASSWORD_CHECKS_PER_USER,

@@ -41,6 +41,7 @@ STATUS_BY_VERDICT = {
 class ModeratedItemKind(StrEnum):
     TRADE_POINT = "trade_point"
     PRODUCT = "product"
+    STOREFRONT_BANNER = "storefront_banner"
 
 
 # Кто принял решение. Проверка ИИ добавится новым значением: в базе VARCHAR
@@ -92,6 +93,7 @@ _COMMON_REJECTION_REASONS = (
 REJECTION_REASONS: dict[ModeratedItemKind, tuple[RejectionReason, ...]] = {
     ModeratedItemKind.TRADE_POINT: (RejectionReason.NOT_IN_PROFILE, *_COMMON_REJECTION_REASONS),
     ModeratedItemKind.PRODUCT: _COMMON_REJECTION_REASONS,
+    ModeratedItemKind.STOREFRONT_BANNER: _COMMON_REJECTION_REASONS,
 }
 
 # Комментарий проверяющего к отказу — не длиннее 500 символов

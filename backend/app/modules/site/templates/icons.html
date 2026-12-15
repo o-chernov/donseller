@@ -7,6 +7,12 @@
       <path d="M4 4h16l1 5H3z" />
       <path d="M5 9v11h14V9" />
       <path d="M10 20v-5h4v5" />
+    {%- elif name == "phone" %}
+      <path d="M7 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2a17 17 0 0 1-7-7l2-2z"/>
+    {%- elif name == "share" %}
+      <circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><circle cx="6" cy="12" r="3"/><path d="m9 10 6-4M9 14l6 4"/>
+    {%- elif name == "arrow" %}
+      <path d="M4 12h16m-7-7 7 7-7 7"/>
     {%- elif name == "message" %}
       <path d="M4 5h16v11H9l-5 4z" />
     {%- elif name == "settings" %}

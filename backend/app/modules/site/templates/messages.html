@@ -25,7 +25,17 @@
 {%- endmacro %}
 
 {% macro error_text(error) -%}
-  {%- if error.code == "AUTH_EMAIL_INVALID" -%}
+  {%- if error.code == "CATALOG_BANNER_TITLE_INVALID" -%}
+    Введите заголовок длиной до {{ error.params.max_length }} символов
+  {%- elif error.code == "CATALOG_BANNER_PERIOD_INVALID" -%}
+    Укажите обе даты. Последний день должен быть не раньше первого
+  {%- elif error.code == "CATALOG_BANNER_TARGET_INVALID" -%}
+    Выберите один доступный товар или одну категорию этой точки
+  {%- elif error.code == "CATALOG_CUSTOMER_PHONE_INVALID" -%}
+    Введите телефон с кодом страны. Российский номер можно начать с 8
+  {%- elif error.code == "CATALOG_PHONE_REJECTION_REASON_REQUIRED" -%}
+    Объясните продавцу причину отказа
+  {%- elif error.code == "AUTH_EMAIL_INVALID" -%}
     Проверьте email: в адресе ошибка
   {%- elif error.code == "AUTH_EMAIL_TAKEN" -%}
     Этот email уже зарегистрирован. Войдите или восстановите пароль

@@ -28,13 +28,15 @@ def is_reserved_slug(slug: str) -> bool:
     return slug in RESERVED_SLUGS or any(brand in slug for brand in BRAND_NAMES)
 
 
+def is_slug_format_valid(slug: str) -> bool:
+    return SLUG_MIN_LENGTH <= len(slug) <= SLUG_MAX_LENGTH and bool(_SLUG_PATTERN.fullmatch(slug))
+
+
 # Ссылка из формы: формат и резерв. Занятая сайтом ссылка — та же ошибка,
 # что занятая другой точкой: действие у продавца одно, выбрать другую
 def parse_slug(raw_slug: str) -> str:
     slug = normalize_slug(raw_slug)
-    if not (
-        SLUG_MIN_LENGTH <= len(slug) <= SLUG_MAX_LENGTH and _SLUG_PATTERN.fullmatch(slug)
-    ):
+    if not is_slug_format_valid(slug):
         raise TradePointSlugInvalid(min_length=SLUG_MIN_LENGTH, max_length=SLUG_MAX_LENGTH)
     if is_reserved_slug(slug):
         raise TradePointSlugTaken()

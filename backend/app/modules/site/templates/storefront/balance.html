@@ -1,0 +1,12 @@
+{% from "site/templates/storefront/blocks.html" import shop, banner, catalog with context %}
+{% for block in composition.blocks %}
+  {% if block == "cover" %}
+    <img class="store-cover" src="{{ data.cover.large_url }}" alt="">
+  {% elif block == "shop" %}
+    {{ shop(data.point, data.details) }}
+  {% elif block == "banner" %}
+    {{ banner(data.banner, data.point.slug) }}
+  {% elif block == "catalog" %}
+    {{ catalog(data.products, data.point.slug) }}
+  {% endif %}
+{% endfor %}

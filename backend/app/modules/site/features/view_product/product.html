@@ -1,0 +1,33 @@
+{% extends "site/templates/storefront/page.html" %}
+{% from "site/templates/storefront/blocks.html" import actions, hours with context %}
+{% from "photos/templates/photo_gallery.html" import photo_link, photo_alt %}
+{% from "catalog/templates/catalog_names.html" import price_with_unit, availability_name, product_condition_name %}
+{% block title %}{{ page.product.name }} — {{ page.point.name }}{% endblock %}
+{% block content %}
+  <a class="store-back" href="{{ back }}">← К товарам · {{ point.name }}</a>
+  <article class="store-product">
+    <div data-photo-gallery class="store-photos">
+      {% for photo in page.photos %}
+        {{ photo_link(photo, photo.large_url if loop.first else photo.medium_url, photo_alt(page.product.name, loop.index), "store-photo") }}
+      {% endfor %}
+    </div>
+    <div>
+      <p class="store-label">{{ page.category_name }}</p>
+      <h1>{{ page.product.name }}</h1>
+      <strong class="store-price">{{ price_with_unit(page.product.price, page.product.price_unit) }}</strong>
+      <p class="{{ 'store-stock' if page.product.availability == 'in_stock' else 'store-sold' }}">{{ availability_name(page.product.availability) }}</p>
+      {{ actions(point) }}
+      <div class="store-seller">
+        <a href="/{{ point.slug }}">{{ point.name }}</a> {{ hours(point) }}
+        <p>{{ point.city_name }}{% if point.address %}, {{ point.address }}{% endif %}</p>
+      </div>
+      {% if page.description %}<p class="store-copy">{{ page.description }}</p>{% endif %}
+      <dl>
+        <dt>Состояние</dt><dd>{{ product_condition_name(page.condition) }}</dd>
+        {% if page.brand %}<dt>Бренд</dt><dd>{{ page.brand }}</dd>{% endif %}
+        {% if page.origin %}<dt>Страна изготовления</dt><dd>{{ page.origin }}</dd>{% endif %}
+      </dl>
+      {% if page.has_marking_code %}<p>По словам продавца, есть код маркировки «Честный знак».</p>{% endif %}
+    </div>
+  </article>
+{% endblock %}

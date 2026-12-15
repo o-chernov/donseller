@@ -6,6 +6,7 @@ from pathlib import Path
 from celery import Celery
 from celery.schedules import crontab
 
+from app.core.database import worker_session
 from app.core.outbox import relay_outbox_events
 from app.core.settings import settings
 from app.modules.auth.domain.events import AuthEvent
@@ -17,8 +18,12 @@ from app.modules.auth.subscribers.send_password_changed_notice import (
 from app.modules.auth.subscribers.send_password_reset_link import send_password_reset_link
 from app.modules.catalog.domain.events import CatalogEvent
 from app.modules.catalog.domain.product_photo import ProductPhoto
+from app.modules.catalog.domain.storefront_banner import StorefrontBanner
 from app.modules.catalog.domain.trade_point import TradePoint
 from app.modules.catalog.domain.trade_point_photo import TradePointPhoto
+from app.modules.catalog.features.delete_expired_phone_actions.service import (
+    delete_expired_phone_actions,
+)
 from app.modules.photos.features.delete_unused_photos.service import delete_unused_photos
 from app.modules.seller_app.subscribers.send_campaign_cancelled_notice import (
     send_campaign_cancelled_notice,
@@ -71,7 +76,9 @@ EVENT_SUBSCRIBERS = {
 # Где используются фото. Уборка стирает фото, на которое не ссылается ни одна
 # из этих колонок: появится новая (фото в отзыве) — добавить её сюда.
 # Список сверяет с базой tests/test_photo_cleanup.py
-PHOTO_USAGES = (ProductPhoto.photo_id, TradePointPhoto.photo_id, TradePoint.avatar_photo_id)
+PHOTO_USAGES = (
+    ProductPhoto.photo_id, TradePointPhoto.photo_id, TradePoint.avatar_photo_id, StorefrontBanner.photo_id
+)
 
 # Отметка о живом воркере для healthcheck в compose: ретранслятор обновляет её
 # после каждого успешного прохода. Лежит во временной папке — в контейнере
@@ -90,6 +97,16 @@ def relay_outbox() -> None:
 @celery_app.task(name="photos.delete_unused")
 def clean_up_photos() -> None:
     asyncio.run(delete_unused_photos(PHOTO_USAGES, datetime.now(UTC)))
+
+
+async def _delete_expired_actions() -> None:
+    async with worker_session() as session:
+        await delete_expired_phone_actions(session, datetime.now(UTC))
+
+
+@celery_app.task(name="catalog.delete_expired_phone_actions")
+def clean_up_phone_actions() -> None:
+    asyncio.run(_delete_expired_actions())
 
 
 # Раздать места в идущих акциях для продавцов
@@ -119,6 +136,11 @@ celery_app.conf.beat_schedule = {
             "expires": OUTBOX_RELAY_LIFETIME_SECONDS,
             "expiration": OUTBOX_RELAY_LIFETIME_SECONDS,
         },
+    },
+    "delete-expired-phone-actions": {
+        "task": "catalog.delete_expired_phone_actions",
+        "schedule": crontab(minute=37),
+        "options": {"expires": 600, "expiration": 600},
     },
     "delete-unused-photos": {
         "task": "photos.delete_unused",

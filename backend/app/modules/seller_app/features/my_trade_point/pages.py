@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
@@ -15,6 +15,7 @@ from app.core.identifiers import parse_uuid
 from app.core.templating import DISPLAY_TIMEZONE, render_form_page
 from app.modules.auth.dependencies import SellerDep
 from app.modules.auth.domain.user import User
+from app.modules.catalog.dependencies import storefront_url
 from app.modules.catalog.domain.errors import ProductNotFound, TradePointNotFound
 from app.modules.catalog.domain.opening_hours import WEEKDAYS
 from app.modules.seller_app.features.my_trade_point.service import (
@@ -62,8 +63,9 @@ async def _trade_point_page(
     notice: str | None = None,
     errors: list[AppError] | None = None,
 ) -> Response:
+    now = datetime.now(UTC)
     try:
-        page = await load_trade_point_page(session, seller.id, trade_point_id, filters)
+        page = await load_trade_point_page(session, seller.id, trade_point_id, filters, now)
     except TradePointNotFound as error:
         return _not_found(request, seller, error)
     return _no_store(
@@ -73,10 +75,11 @@ async def _trade_point_page(
             {
                 "current_user": seller,
                 "page": page,
+                "public_url": storefront_url(page.storefront.public_slug) if page.storefront.public_slug else None,
                 "notice": notice,
                 "weekdays": WEEKDAYS,
                 # «Сегодня 07:00–16:00» — день недели по Москве
-                "today": WEEKDAYS[datetime.now(DISPLAY_TIMEZONE).weekday()],
+                "today": WEEKDAYS[now.astimezone(DISPLAY_TIMEZONE).weekday()],
                 "portion_size": PRODUCTS_PORTION_SIZE,
             },
             errors or [],

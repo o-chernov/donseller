@@ -1,0 +1,23 @@
+{% extends "site/templates/storefront/page.html" %}
+{% block title %}Предпросмотр · {{ data.point.name }}{% endblock %}
+{% block content %}
+  <aside class="store-preview">
+    <strong>Предпросмотр · Только для вас</strong>
+    <a href="/account/points/{{ data.point.id }}#storefront">В кабинет</a>
+    {% if not preview.is_public %}
+      <p>Покупатели пока не видят витрину.
+        {% if preview.is_waiting_for_city %}Город ещё не подключён.
+        {% elif preview.point_status == "rejected" %}Точка отклонена.
+        {% elif preview.point_status == "pending" %}Точка на проверке.{% endif %}</p>
+    {% endif %}
+    {% if preview.banner_hidden_reason %}<p>Афиша скрыта от покупателей. Причина указана в кабинете.</p>{% endif %}
+    {% if preview.hidden_products %}
+      <details><summary>Скрытые товары на этом экране</summary>
+        <ul>{% for product in preview.hidden_products %}
+          <li>{{ product.name }} · {% if product.is_hidden %}Скрыт вами{% elif not product.has_photo %}Нет фото{% elif product.status == "rejected" %}Отклонён{% else %}На проверке{% endif %}</li>
+        {% endfor %}</ul>
+      </details>
+    {% endif %}
+  </aside>
+  {% include composition.template %}
+{% endblock %}

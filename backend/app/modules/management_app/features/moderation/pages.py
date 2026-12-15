@@ -21,10 +21,9 @@ from app.modules.catalog.domain.moderation import (
 )
 from app.modules.management_app.features.moderation.service import (
     QUEUE_PORTION_SIZE,
-    ProductQueue,
-    TradePointQueue,
     approve_product,
     approve_trade_point,
+    load_banner_queue,
     load_product_queue,
     load_trade_point_queue,
     reject_product,
@@ -33,10 +32,11 @@ from app.modules.management_app.features.moderation.service import (
 
 TEMPLATE = "management_app/features/moderation/moderation.html"
 
-# Адрес вкладки очереди: точки и товары
+# У каждой вкладки собственный адрес и загрузчик.
 QUEUE_PATHS = {
     ModeratedItemKind.TRADE_POINT: "/account/moderation",
     ModeratedItemKind.PRODUCT: "/account/moderation/products",
+    ModeratedItemKind.STOREFRONT_BANNER: "/account/moderation/banners",
 }
 
 # Страницы сайта — не часть API, в документацию их не включаем
@@ -55,11 +55,12 @@ async def _queue_page(
     notice: str | None = None,
     errors: list[AppError] | None = None,
 ) -> Response:
-    queue: TradePointQueue | ProductQueue
-    if tab == ModeratedItemKind.TRADE_POINT:
-        queue = await load_trade_point_queue(session, shown)
-    else:
-        queue = await load_product_queue(session, shown)
+    loaders = {
+        ModeratedItemKind.TRADE_POINT: load_trade_point_queue,
+        ModeratedItemKind.PRODUCT: load_product_queue,
+        ModeratedItemKind.STOREFRONT_BANNER: load_banner_queue,
+    }
+    queue = await loaders[tab](session, shown)
     response = render_form_page(
         request,
         TEMPLATE,
