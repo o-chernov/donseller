@@ -26,6 +26,7 @@ from app.modules.catalog.domain.trade_point_slug import (
     is_reserved_slug,
     is_slug_format_valid,
 )
+from app.modules.photos.domain.photo import Photo, unavailable_photo_condition
 
 
 def public_slug(raw_slug: str) -> str:
@@ -46,6 +47,13 @@ def public_trade_point_condition() -> ColumnElement[bool]:
     return and_(
         TradePoint.moderation_status == ModerationStatus.APPROVED,
         allowed_trade_point_condition(),
+        ~select(Photo.id)
+        .where(Photo.id == TradePoint.avatar_photo_id, unavailable_photo_condition())
+        .correlate(TradePoint).exists(),
+        ~select(TradePointPhoto.photo_id)
+        .join(Photo, Photo.id == TradePointPhoto.photo_id)
+        .where(TradePointPhoto.trade_point_id == TradePoint.id, unavailable_photo_condition())
+        .correlate(TradePoint).exists(),
     )
 
 
@@ -58,6 +66,10 @@ def visible_product_condition() -> ColumnElement[bool]:
     return and_(
         Product.moderation_status == ModerationStatus.APPROVED,
         Product.is_hidden.is_(False),
+        ~select(ProductPhoto.photo_id)
+        .join(Photo, Photo.id == ProductPhoto.photo_id)
+        .where(ProductPhoto.product_id == Product.id, unavailable_photo_condition())
+        .correlate(Product).exists(),
         select(ProductPhoto.photo_id)
         .where(ProductPhoto.product_id == Product.id)
         .correlate(Product)

@@ -2,13 +2,11 @@ import re
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
-
-from app.core.settings import settings
 from conftest import (
     TEST_INN_12_DIGITS,
     Letter,
     add_product,
+    approved_content,
     category_id,
     city_id,
     confirm_email,
@@ -32,6 +30,10 @@ from conftest import (
     trade_point_id_from,
     trade_point_slug,
 )
+from fastapi.testclient import TestClient
+
+from app.core.file_storage import get_file_storage
+from app.core.settings import settings
 
 # Раздел админа «Проверка»: очередь точек и товаров, одобрение и отказ одним
 # правилом catalog, журнал решений, причина отказа с контактами у продавца
@@ -659,12 +661,12 @@ def _edit_product(client: TestClient, trade_point_id: str, product_id: str, **ov
 # Фото на странице «Проверки»: {id фото: есть ли метка «Новое»}, по порядку
 def _photos_to_check(html: str) -> dict[str, bool]:
     links = re.findall(
-        r'<a class="moderation-photos__[^"]+" href="/media/photos/([^/]+)/large.webp".*?</a>',
+        r'<a class="moderation-photos__[^"]+" href="/account/media/photos/([^/]+)/large.webp".*?</a>',
         html,
         re.DOTALL,
     )
     blocks = re.findall(
-        r'<a class="moderation-photos__[^"]+" href="/media/photos/.*?</a>', html, re.DOTALL
+        r'<a class="moderation-photos__[^"]+" href="/account/media/photos/.*?</a>', html, re.DOTALL
     )
     return {
         photo_id: "moderation-photos__new" in block
@@ -685,6 +687,54 @@ def test_admin_sees_photos_and_avatar(client: TestClient) -> None:
     assert _photos_to_check(html) == {photo_id: False for photo_id in (avatar_id, *photo_ids)}
     assert "<span>Аватарка</span>" in html
     assert any(src and src.endswith("/static/js/photo-viewer.js") for src in parse_page(html).scripts)
+
+
+def test_point_decision_covers_gallery_and_avatar_of_the_checked_version(client: TestClient) -> None:
+    register(client)
+    confirm_email()
+    gallery = [new_photo_id(), new_photo_id()]
+    avatar = new_photo_id()
+    point = trade_point_id_from(create_trade_point(client, photo_ids=gallery, avatar_photo_id=avatar))
+    keys = [f"photos/{photo}/small.webp" for photo in [*gallery, avatar]]
+    for key in keys:
+        get_file_storage().save(key, key.encode(), "image/webp")
+    _admin_signs_in(client)
+    for key in keys:
+        assert client.get(f"/account/media/{key}").content == key.encode()
+        assert client.get(f"/media/public/{key}").status_code == 404
+
+    version = _requested_at("trade_points", point)
+    assert _approve_trade_point(client, point, version).status_code == 303
+    content = approved_content("trade_point", point, version)
+    assert content["photos"] == sorted(gallery)
+    assert content["avatar"] == avatar
+    for key in keys:
+        assert client.get(f"/account/media/{key}").status_code == 404
+    client.cookies.clear()
+    for key in keys:
+        assert client.get(f"/media/public/{key}").content == key.encode()
+
+
+def test_approval_snapshot_can_include_photos_no_longer_on_the_product(client: TestClient) -> None:
+    """При сверке старых файлов нельзя восстанавливать размещения из одного журнала."""
+    point = seller_with_approved_trade_point(client)
+    kept, removed = new_photo_id(), new_photo_id()
+    product = product_id_from(add_product(client, point, photo_ids=[kept, removed]))
+    version = _requested_at("products", product)
+    for photo in (kept, removed):
+        get_file_storage().save(f"photos/{photo}/large.webp", photo.encode(), "image/webp")
+    _admin_signs_in(client)
+    assert _approve_product(client, product, version).status_code == 303
+    _seller_signs_in(client)
+    assert _edit_product(client, point, product, photo_ids=[kept]).status_code == 303
+
+    assert _status("products", product) == "approved"
+    assert _requested_at("products", product) == version
+    assert approved_content("product", product, version)["photos"] == sorted([kept, removed])
+    assert client.get(f"/account/media/photos/{removed}/large.webp").content == removed.encode()
+    client.cookies.clear()
+    assert client.get(f"/media/public/photos/{kept}/large.webp").content == kept.encode()
+    assert client.get(f"/media/public/photos/{removed}/large.webp").status_code == 404
 
 
 def test_new_photos_are_marked_after_previous_check(client: TestClient) -> None:

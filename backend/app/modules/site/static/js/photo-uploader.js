@@ -7,6 +7,18 @@ import { uploadsOf } from "./form-uploads.js";
 import { PhotoError, compressPhoto, uploadErrorText, uploadPhoto } from "./photo-files.js";
 import { enableSorting } from "./photo-sorting.js";
 
+// Снимок для потребителей поля. Источник порядка и готовности — те же плитки,
+// чьи id отправятся с формой. Фото с ошибкой и незавершённые загрузки не входят.
+export function readyPhotos(field) {
+  return Array.from(field.querySelectorAll("[data-photo-list] [data-photo-tile]"))
+    .map((tile, index) => {
+      const input = tile.querySelector("[data-photo-id]");
+      if (input.disabled || !input.value) return null;
+      return { id: input.value, number: index + 1, src: tile.querySelector("[data-photo-image]").src };
+    })
+    .filter(Boolean);
+}
+
 const setUpPhotoField = (field) => {
   const form = field.closest("form");
   const list = field.querySelector("[data-photo-list]");
@@ -47,6 +59,7 @@ const setUpPhotoField = (field) => {
     currentTiles.forEach((tile, index) => {
       tile.setAttribute("aria-label", `Фото ${index + 1}`);
     });
+    field.dispatchEvent(new Event("photoschange"));
   };
 
   const showProgress = (tile, fraction) => {
@@ -101,6 +114,7 @@ const setUpPhotoField = (field) => {
       idInput.disabled = false;
       delete tile.dataset.state;
       uploads.delete(tile);
+      update();
     } catch (error) {
       // Плитку убрали посреди загрузки — так и задумано
       if (upload.cancel.signal.aborted) {

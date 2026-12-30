@@ -96,7 +96,7 @@ async def load_storefront_preview(
     if banner:
         reason = await banner_hidden_reason(session, banner, now)
         target = banner_target(banner)
-        if target and banner.is_enabled:
+        if target and banner.is_enabled and reason != BannerHiddenReason.WITHDRAWN:
             offer = VisibleBanner(banner.title, photo_view(banner.photo), banner.ends_at, target)
     rows = await session.execute(
         select(Product, Photo, ProductCategory.name, visible_product_condition())
@@ -117,10 +117,10 @@ async def load_storefront_preview(
                     product.name,
                     product.moderation_status,
                     product.is_hidden,
-                    photo is not None,
+                    photo is not None and photo.withdrawn_at is None,
                 )
             )
-        if photo:
+        if photo and photo.withdrawn_at is None:
             tiles.append(product_tile(product, photo_view(photo)))
             categories[product.category_id] = CategoryOption(product.category_id, category)
     data = StorefrontData(

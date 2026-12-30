@@ -1,4 +1,4 @@
-# Контекст сборки. В образ копируются только backend/requirements.txt,
+# Контекст сборки. В образ копируются файлы зависимостей из backend,
 # backend/alembic.ini, backend/alembic, backend/app и entrypoint.prod.sh
 # (см. Dockerfile). Остальное исключаем: меньше лишнего и никаких секретов.
 

@@ -1,3 +1,4 @@
+from contextlib import closing
 from functools import cached_property
 from typing import Any
 
@@ -5,16 +6,16 @@ import boto3.session
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.core.file_storage import FileStorage, FileStorageError
+from app.core.file_storage import PUBLIC_FILE_PREFIX, FileStorage, FileStorageError, StoredFileNotFound
 from app.core.settings import settings
 
 # Хранилище S3: бакет в Яндекс Облаке. Прокладка к библиотеке boto3 — больше
 # она не используется нигде (проверяет tests/test_architecture.py). Подойдёт
 # любой сервис с тем же протоколом: меняются только настройки S3_*
 
-# Файл по своему адресу никогда не меняется (новое фото — новый адрес),
-# поэтому браузер хранит его у себя год и больше не спрашивает
-_CACHE_CONTROL = "public, max-age=31536000, immutable"
+# Изъятие должно работать и при повторном обращении по сохранённой ссылке.
+# Клиент может проверить ETag вместо загрузки тех же байтов заново.
+_PUBLIC_CACHE_CONTROL = "public, max-age=0, must-revalidate"
 
 _CLIENT_CONFIG = Config(
     signature_version="s3v4",
@@ -47,6 +48,26 @@ class S3FileStorage(FileStorage):
             config=_CLIENT_CONFIG,
         )
 
+    def read(self, key: str, max_bytes: int) -> bytes:
+        """Лишний байт отличает слишком большой объект от ровно допустимого."""
+        if max_bytes <= 0:
+            raise ValueError("Нужен положительный предел чтения")
+        try:
+            response = self._client.get_object(
+                Bucket=settings.S3_BUCKET, Key=key, Range=f"bytes=0-{max_bytes}"
+            )
+            with closing(response["Body"]) as source:
+                content = source.read(max_bytes + 1)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                raise StoredFileNotFound("файл отсутствует") from error
+            raise FileStorageError("файл не прочитан") from error
+        except (BotoCoreError, OSError) as error:
+            raise FileStorageError("файл не прочитан") from error
+        if len(content) > max_bytes or len(content) != response.get("ContentLength", len(content)):
+            raise FileStorageError("файл слишком большой или получен не целиком")
+        return content
+
     def save(self, key: str, content: bytes, content_type: str) -> None:
         try:
             self._client.put_object(
@@ -54,7 +75,7 @@ class S3FileStorage(FileStorage):
                 Key=key,
                 Body=content,
                 ContentType=content_type,
-                CacheControl=_CACHE_CONTROL,
+                CacheControl=_PUBLIC_CACHE_CONTROL if key.startswith(PUBLIC_FILE_PREFIX) else "private, no-store",
             )
         except (BotoCoreError, ClientError) as error:
             raise FileStorageError(f"файл {key} не записан") from error

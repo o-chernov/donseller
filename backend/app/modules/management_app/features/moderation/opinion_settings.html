@@ -1,0 +1,43 @@
+{# Режим и редакция правил закреплены сборкой до окончания пилота. #}
+<details class="panel opinion-settings"{% if form_errors and form_errors[0].code == "CATALOG_INVALID_OPINION_SETTINGS" %} open{% endif %}>
+  <summary>Второе мнение ИИ · {% if not panel.enabled %}выключено{% elif not panel.selected.ready %}недоступно{% else %}{{ panel.selected.label }}{% endif %}</summary>
+  <form class="form form--flush" data-opinion-settings method="post" action="{{ queue_path }}/opinion-settings">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ panel.version }}">
+    <input type="hidden" name="shown" value="{{ shown }}">
+    <p class="form-field__hint">Режим «Второе мнение» · Правила №{{ panel.rules }}. Только по кнопке администратора. Модель проверит текст и все фото товара. Решение принимаете вы.</p>
+    {% if not panel.selected.ready %}
+      <p class="notice notice--warning">Выбранное подключение недоступно. Проверьте допуск окружения, ключи и установку клиента.</p>
+    {% endif %}
+    <label><input name="enabled" type="checkbox"{% if panel.enabled %} checked{% endif %}> Включить второе мнение</label>
+    <div class="opinion-settings__fields">
+      <label class="form-field">
+        <span class="form-field__label">Провайдер</span>
+        <select class="form-field__input" name="provider">
+          {% for option in panel.options | unique(attribute="provider") %}
+            <option value="{{ option.provider }}"{% if option.provider == panel.selected.provider %} selected{% endif %}>{{ option.provider.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-field">
+        <span class="form-field__label">Модель</span>
+        <select class="form-field__input" name="model">
+          {% for option in panel.options %}
+            <option value="{{ option.model }}" data-provider="{{ option.provider }}"{% if option.model == panel.selected.model %} selected{% endif %}>{{ option.label }}{% if not option.ready %} · недоступна{% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-field">
+        <span class="form-field__label">Запросов в сутки</span>
+        <input class="form-field__input" name="daily_limit" type="number" inputmode="numeric" min="0" max="2147483647" required value="{{ panel.limit }}">
+      </label>
+    </div>
+    <p class="form-field__hint">Сегодня начато {{ panel.usage.started }} из {{ panel.limit }}, в резерве {{ panel.usage.reserved }}. Обновление в полночь по Москве. Лимит продавца не меняется.</p>
+    <button class="button button--primary button--small" type="submit">Сохранить настройки</button>
+    <div class="opinion-summary">
+      <strong>Сравнение с решениями модераторов · {{ panel.selected.label }}</strong>
+      <p>Совпадений — {{ panel.comparison.agreed }} · Возможных пропусков — {{ panel.comparison.missed }} · Ложных тревог — {{ panel.comparison.false_alarm }} · Без вывода — {{ panel.comparison.uncertain }}</p>
+      <p class="form-field__hint">Только рассмотренные версии по текущим правилам за всё время. После перестановки фото общий вывод учитывается, а указатели на снимки скрываются. Расхождение с человеком требует разбора.</p>
+    </div>
+  </form>
+</details>

@@ -18,24 +18,39 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', path='js/photo-viewer.js') }}" type="module"></script>
+  {% if tab == "product" %}
+    <script src="{{ url_for('static', path='js/opinion-settings.js') }}" type="module"></script>
+  {% endif %}
 {% endblock %}
 
 {# Метка «Новое»: этого фото не было, когда запись проверяли в прошлый раз #}
 {% macro new_photo_mark(photo) -%}
-  {%- if photo.is_new %}<span class="moderation-photos__new">Новое</span>{% endif -%}
+  {%- if photo.review_requested_at %}<span class="moderation-photos__new">Риск</span>
+  {%- elif photo.is_new %}<span class="moderation-photos__new">Новое</span>{% endif -%}
+{%- endmacro %}
+
+{% macro review_action(photo, label, number, tab, shown, csrf_token) -%}
+  <form method="post" action="/account/moderation/photos/{{ photo.view.id }}/dismiss-risk">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="requested_at" value="{{ photo.review_requested_at.isoformat() }}">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="shown" value="{{ shown }}">
+    <input type="hidden" name="row" value="{{ number }}">
+    <button class="button button--secondary button--small" type="submit">{{ label }} проверено, риска нет</button>
+  </form>
 {%- endmacro %}
 
 {# Фото записи. Аватарка — отдельно и круглая: так её увидят покупатели #}
 {% macro photos_to_check(item, avatar) -%}
   {%- if item.photos or avatar %}
     <div class="moderation-photos" data-photo-gallery>
-      {% if avatar %}
+      {% if avatar and avatar.view %}
         <div class="moderation-photos__avatar">
           {% call photo_link(avatar.view, avatar.view.small_url, "Аватарка «" ~ item.name ~ "»", "moderation-photos__avatar-link") %}{{ new_photo_mark(avatar) }}{% endcall %}
           <span>Аватарка</span>
         </div>
       {% endif %}
-      {% for photo in item.photos %}
+      {% for photo in item.photos if photo.view %}
         {% call photo_link(photo.view, photo.view.medium_url, photo_alt(item.name, loop.index), "moderation-photos__photo") %}{{ new_photo_mark(photo) }}{% endcall %}
       {% endfor %}
     </div>
@@ -124,6 +139,21 @@
    форму отправляет кнопка в окне #}
 {% macro decision_actions(item, number, item_path, approve_text, shown, csrf_token, rejection_reasons, comment_max_length) -%}
   <div class="moderation-card__actions">
+    {% set photos = [item.photo] if item.photo is defined else item.photos %}
+    {% set avatar = item.avatar if item.avatar is defined else none %}
+    {% if (item.avatar is defined and item.avatar and not item.avatar.view) or photos | rejectattr("view") | list %}
+    <p class="notice notice--warning">Фото изъято. Продавцу нужно изменить заявку.</p>
+    {% elif (avatar and avatar.review_requested_at) or photos | selectattr("review_requested_at") | list %}
+    <p class="notice notice--warning">Возможны личные данные. Проверьте отмеченные фото перед одобрением. Если риск подтвердился, отклоните заявку.</p>
+    {% if avatar and avatar.review_requested_at %}
+      {{ review_action(avatar, "Фото профиля", number, tab, shown, csrf_token) }}
+    {% endif %}
+    {% for photo in photos %}
+      {% if photo.review_requested_at %}
+        {{ review_action(photo, "Фото №" ~ loop.index, number, tab, shown, csrf_token) }}
+      {% endif %}
+    {% endfor %}
+    {% else %}
     <button class="button button--primary button--small" type="button" popovertarget="approve-{{ number }}">Одобрить</button>
     <div class="dialog" id="approve-{{ number }}" popover role="dialog" aria-labelledby="approve-title-{{ number }}">
       <form class="dialog__form" method="post" action="{{ item_path }}/approve">
@@ -137,6 +167,7 @@
       </form>
     </div>
 
+    {% endif %}
     <button class="button button--danger-outline button--small" type="button" popovertarget="reject-{{ number }}">Отклонить</button>
     <div class="dialog" id="reject-{{ number }}" popover role="dialog" aria-labelledby="reject-title-{{ number }}">
       <form class="dialog__form" method="post" action="{{ item_path }}/reject">
@@ -167,7 +198,15 @@
 
 {% block notices %}
   {{ super() }}
-  {% if notice == "banner_approved" %}
+  {% if notice == "opinion_settings_saved" %}
+    <p class="notice notice--success" role="status">Настройки второго мнения сохранены.</p>
+  {% elif notice == "photo_withdrawn" %}
+    <p class="notice notice--success" role="status">Фото скрыто на сайте. Удаление копий проверит фоновая задача.</p>
+  {% elif notice == "photo_checked" %}
+    <p class="notice notice--success" role="status">Отметка снята. Решения по заявкам не менялись.</p>
+  {% elif notice == "photo_not_found" %}
+    <p class="notice notice--warning" role="alert">Фото для изъятия не найдено. Проверьте идентификатор.</p>
+  {% elif notice == "banner_approved" %}
     <p class="notice notice--success">Афиша одобрена.</p>
   {% elif notice == "banner_rejected" %}
     <p class="notice notice--success">Афиша отклонена.</p>
@@ -186,13 +225,55 @@
 {% endblock %}
 
 {% block section %}
-  <nav class="section-tabs" aria-label="Что проверять">
+  <nav class="section-tabs moderation-tabs" aria-label="Что проверять">
     <a class="section-tabs__link" href="/account/moderation"{% if tab == "trade_point" %} aria-current="page"{% endif %}>Точки <span class="section-tabs__count">{{ queue.counts.trade_points }}</span></a>
     <a class="section-tabs__link" href="/account/moderation/products"{% if tab == "product" %} aria-current="page"{% endif %}>Товары <span class="section-tabs__count">{{ queue.counts.products }}</span></a>
     <a class="section-tabs__link" href="/account/moderation/banners"{% if tab == "storefront_banner" %} aria-current="page"{% endif %}>Афиши <span class="section-tabs__count">{{ queue.counts.banners }}</span></a>
   </nav>
 
   <p><a href="/account/customer-phones">Подтверждение телефонов</a></p>
+  {% if tab == "product" %}
+    {% set panel = queue.opinions %}
+    {% include "management_app/features/moderation/opinion_settings.html" %}
+  {% endif %}
+  {% if queue.counts.delayed_photos %}
+    <p class="notice notice--warning" role="alert">Задержаны публикация или удаление фото ({{ queue.counts.delayed_photos }}). Проверьте очередь и доступность хранилища. Повторно одобрять заявки не нужно.</p>
+  {% endif %}
+  <button class="button button--danger-outline button--small" type="button" popovertarget="withdraw-photo">Изъять фото</button>
+  <div class="dialog" id="withdraw-photo" popover role="dialog" aria-labelledby="withdraw-title">
+    <form class="dialog__form" method="post" action="/account/moderation/photos/withdraw">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2 class="dialog__title" id="withdraw-title">Изъять фото во всех размещениях?</h2>
+      <p class="dialog__text">Только при подтверждённом нарушении. Размещения с этим фото исчезнут с витрины до замены снимка. Копии будут удалены без возможности восстановления.</p>
+      <div class="form-field">
+        <label class="form-field__label" for="withdraw-id">Идентификатор фото</label>
+        <input class="form-field__input" id="withdraw-id" name="photo_id" required maxlength="36" autocomplete="off" aria-describedby="withdraw-hint">
+        <p class="form-field__hint" id="withdraw-hint">Скопируйте часть ссылки между «photos/» и названием размера.</p>
+      </div>
+      <div class="dialog__actions">
+        <button class="button button--danger" type="submit">Изъять и удалить копии</button>
+        <button class="button button--secondary" type="button" popovertarget="withdraw-photo" popovertargetaction="hide">Отмена</button>
+      </div>
+    </form>
+  </div>
+  {% if late_reviews %}
+    <h2 class="moderation-card__name">Проверить фото после одобрения</h2>
+    <p class="notice notice--warning">Возможны личные данные. Если риск подтвердился, изымите фото по его идентификатору.</p>
+    <ul class="moderation-list">
+      {% for photo in late_reviews %}
+        <li class="panel moderation-card">
+          <div class="moderation-photos" data-photo-gallery>
+            {% call photo_link(photo.view, photo.view.medium_url, "Фото на проверке", "moderation-photos__photo") %}{% endcall %}
+          </div>
+          <p class="moderation-card__meta">Идентификатор фото <code>{{ photo.view.id }}</code></p>
+          {{ review_action(photo, "Фото", "", tab, shown, csrf_token) }}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if late_reviews | length == shown %}
+      <a class="button-link" href="{{ queue_path }}?shown={{ shown + portion_size }}">Показать ещё фото</a>
+    {% endif %}
+  {% endif %}
   {% set waiting = queue.counts.trade_points_waiting_for_city %}
   {% if tab == "trade_point" and waiting %}
     <p class="account__lead">Ещё {{ waiting }} {{ plural(waiting, "точка ждёт", "точки ждут", "точек ждут") }} подключения города — в очередь они попадут после «Начать набор» в <a href="/account/cities">«Городах»</a>.</p>
@@ -238,6 +319,7 @@
               {% endif %}
             </dl>
             {{ previous_check_line(item.previous_check, tab) }}
+            {% if panel.enabled %}{% include "management_app/features/moderation/opinion.html" %}{% endif %}
             {{ decision_actions(item, number, "/account/moderation/products/" ~ item.id, "Продавец увидит в кабинете статус «Одобрен».", shown, csrf_token, rejection_reasons, comment_max_length) }}
           {% elif tab == "storefront_banner" %}
             {% include "management_app/features/moderation/banner.html" %}

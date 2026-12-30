@@ -1,6 +1,6 @@
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Select, func, select
@@ -32,6 +32,13 @@ from app.modules.catalog.domain.moderation_queue import (
     products_awaiting_moderation,
     trade_points_awaiting_moderation,
 )
+from app.modules.catalog.domain.opinion_settings import ReviewModels
+from app.modules.catalog.domain.photo_access import (
+    has_approved_placement,
+    is_photo_awaiting_moderation,
+    late_photo_reviews,
+)
+from app.modules.catalog.domain.photo_publication import PhotoPublication, request_publication
 from app.modules.catalog.domain.product import (
     PriceUnit,
     Product,
@@ -59,6 +66,7 @@ from app.modules.catalog.domain.trade_point import (
     trade_point_moderated_content,
     trade_point_moderation_subject,
 )
+from app.modules.management_app.features.moderation.opinions import OpinionPanel, opinion_panel
 from app.modules.photos.domain.photo import Photo, PhotoView, photo_view
 
 # Раздел админа «Проверка»: очередь точек и товаров, которые ждут решения,
@@ -89,8 +97,9 @@ class PreviousCheck:
 # с него и начинают смотреть
 @dataclass(frozen=True)
 class PhotoToCheck:
-    view: PhotoView
+    view: PhotoView | None
     is_new: bool
+    review_requested_at: datetime | None = None
 
 
 # Точка в очереди: проверяемое и то, что помогает его оценить
@@ -148,6 +157,7 @@ class QueueCounts:
     trade_points: int
     products: int
     banners: int
+    delayed_photos: int
     # Точки в неподключённых городах: в очередь попадут после «Начать набор».
     # Без этого числа пустая очередь удивляла бы
     trade_points_waiting_for_city: int
@@ -166,6 +176,7 @@ class ProductQueue:
     items: tuple[ProductToCheck, ...]
     has_more: bool
     counts: QueueCounts
+    opinions: OpinionPanel
 
 
 @dataclass(frozen=True)
@@ -233,7 +244,20 @@ def _unseen_photo_ids(
 
 
 def _photo_to_check(photo: Photo, unseen_photo_ids: frozenset[str]) -> PhotoToCheck:
-    return PhotoToCheck(view=photo_view(photo), is_new=str(photo.id) in unseen_photo_ids)
+    if photo.withdrawn_at is not None:
+        return PhotoToCheck(view=None, is_new=False)
+    return PhotoToCheck(
+        view=photo_view(photo), is_new=str(photo.id) in unseen_photo_ids,
+        review_requested_at=photo.review_requested_at,
+    )
+
+
+async def load_late_reviews(session: AsyncSession, shown: int) -> tuple[PhotoToCheck, ...]:
+    """Показать поздние сигналы отдельно от очереди заявок."""
+    photos = await session.scalars(
+        late_photo_reviews().order_by(Photo.review_requested_at, Photo.id).limit(shown)
+    )
+    return tuple(_photo_to_check(photo, frozenset()) for photo in photos)
 
 
 def _previous_check(
@@ -264,7 +288,17 @@ async def _count(session: AsyncSession, statement: Select[TradePoint] | Select[P
 
 
 async def _count_queues(session: AsyncSession) -> QueueCounts:
+    # Видно и остановку воркера, при которой ещё не было ни одной попытки.
+    now = datetime.now(UTC)
+    overdue = now - timedelta(minutes=15)
     return QueueCounts(
+        delayed_photos=await session.scalar(
+            select(func.count()).select_from(PhotoPublication)
+            .where(
+                (PhotoPublication.failures > 0)
+                | ((PhotoPublication.created_at < overdue) & (PhotoPublication.next_attempt_at <= now))
+            )
+        ) or 0,
         trade_points=await _count(session, trade_points_awaiting_moderation()),
         products=await _count(session, products_awaiting_moderation()),
         banners=await _count(session, banners_awaiting_moderation()),
@@ -363,7 +397,7 @@ def _product_to_check(
 
 # Товары на проверке, старые первыми, вместе с фото, их точкой (и её
 # направлениями) и продавцом
-async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
+async def load_product_queue(session: AsyncSession, shown: int, models: ReviewModels) -> ProductQueue:
     rows = (
         await session.execute(
             products_awaiting_moderation()
@@ -383,6 +417,7 @@ async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
         session, ModeratedItemKind.PRODUCT, [row[0].id for row in rows]
     )
     return ProductQueue(
+        opinions=await opinion_panel(session, [row[0] for row in rows], models),
         items=tuple(
             _product_to_check(
                 product,
@@ -401,7 +436,7 @@ async def load_product_queue(session: AsyncSession, shown: int) -> ProductQueue:
 # Версия записи из формы — время отправки на проверку в ISO 8601, как его
 # показала страница. Не разбирается или без часового пояса — решение
 # не применится, как к изменившейся записи
-def _parse_requested_at(raw_requested_at: str) -> datetime:
+def parse_requested_at(raw_requested_at: str) -> datetime:
     try:
         requested_at = datetime.fromisoformat(raw_requested_at)
     except ValueError:
@@ -409,6 +444,26 @@ def _parse_requested_at(raw_requested_at: str) -> datetime:
     if requested_at.tzinfo is None:
         raise ModerationItemChanged()
     return requested_at
+
+
+async def dismiss_photo_risk(
+    session: AsyncSession, photo_id: uuid.UUID | None, raw_requested_at: str,
+) -> None:
+    """Снять только просмотренный сигнал. Решение о заявке остаётся отдельным."""
+    requested_at = parse_requested_at(raw_requested_at)
+    photo = await session.scalar(
+        select(Photo).where(Photo.id == photo_id, Photo.review_requested_at == requested_at)
+        .with_for_update(key_share=True)
+    )
+    if photo is None or not await is_photo_awaiting_moderation(session, photo.id):
+        raise ModerationItemChanged()
+    photo.review_requested_at = None
+    # Сигнал мог остановить доставку между одобрением и последним размером.
+    if photo.awaiting_delivery and photo.uploaded_by and await has_approved_placement(
+        session, photo.id, photo.uploaded_by,
+    ):
+        await request_publication(session, photo.id, datetime.now(UTC))
+    await session.commit()
 
 
 def _admin(admin_id: uuid.UUID) -> Moderator:
@@ -427,9 +482,9 @@ async def approve_trade_point(
     trade_point_id: uuid.UUID | None,
     raw_requested_at: str,
 ) -> None:
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     trade_point = await lock_trade_point_for_moderation(session, trade_point_id)
-    record_approval(
+    await record_approval(
         session, trade_point_moderation_subject(trade_point), requested_at, _admin(admin_id)
     )
     await session.commit()
@@ -444,7 +499,7 @@ async def reject_trade_point(
     raw_comment: str,
 ) -> None:
     rejection = parse_rejection(ModeratedItemKind.TRADE_POINT, raw_reason, raw_comment)
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     trade_point = await lock_trade_point_for_moderation(session, trade_point_id)
     record_rejection(
         session,
@@ -462,9 +517,9 @@ async def approve_product(
     product_id: uuid.UUID | None,
     raw_requested_at: str,
 ) -> None:
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     product, trade_point = await lock_product_for_moderation(session, product_id)
-    record_approval(
+    await record_approval(
         session,
         product_moderation_subject(product, trade_point.seller_id),
         requested_at,
@@ -482,7 +537,7 @@ async def reject_product(
     raw_comment: str,
 ) -> None:
     rejection = parse_rejection(ModeratedItemKind.PRODUCT, raw_reason, raw_comment)
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     product, trade_point = await lock_product_for_moderation(session, product_id)
     record_rejection(
         session,
@@ -502,13 +557,13 @@ async def approve_banner(
 ) -> None:
     """Вызвать lock_banner_for_moderation и record_approval для проверенной версии.
 
-    Использовать _parse_requested_at, banner_moderation_subject и _admin.
+    Использовать parse_requested_at, banner_moderation_subject и _admin.
     Неверная версия или потеря цели дают ModerationItemChanged. Статус и
     журнал фиксировать одним commit. Повтор не пишет решение или событие.
     """
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     banner, seller_id = await lock_banner_for_moderation(session, banner_id)
-    record_approval(session, banner_moderation_subject(banner, seller_id), requested_at, _admin(admin_id))
+    await record_approval(session, banner_moderation_subject(banner, seller_id), requested_at, _admin(admin_id))
     await session.commit()
 
 
@@ -525,7 +580,7 @@ async def reject_banner(
     Те же блокировки и проверка версии, что при одобрении. Вызвать
     record_rejection и завершить транзакцию. Писем о товаре и точке нет.
     """
-    requested_at = _parse_requested_at(raw_requested_at)
+    requested_at = parse_requested_at(raw_requested_at)
     rejection = parse_rejection(ModeratedItemKind.STOREFRONT_BANNER, raw_reason, raw_comment)
     banner, seller_id = await lock_banner_for_moderation(session, banner_id)
     record_rejection(session, banner_moderation_subject(banner, seller_id), rejection, requested_at, _admin(admin_id))

@@ -1,0 +1,178 @@
+{% extends "site/templates/account_layout.html" %}
+{% from "site/templates/messages.html" import form_error_notices, field_error, invalid_attributes %}
+{% set page_title = "Товар по фото" %}
+{% set path = "/account/catalog/product-by-photo" %}
+{% set tariff_names = {"free": "Базовый", "pro": "Pro"} %}
+{% set counters = {"fills": "Заполнения", "descriptions": "Описания", "transcriptions": "Распознавания речи"} %}
+{% set quality_names = {"standard": "Стандартный"} %}
+{% set style_names = {"neutral": "Нейтрально", "concise": "Кратко"} %}
+
+{% block scripts %}
+  <link rel="stylesheet" href="{{ url_for('static', path='css/product-assistance.css') }}" />
+{% endblock %}
+
+{% block notices %}
+  {{ super() }}
+  {{ form_error_notices(form_errors) }}
+  {% if field_errors %}
+    <p class="notice notice--error" role="alert">Исправьте отмеченные поля. Настройки не изменились.</p>
+  {% elif saved %}
+    <p class="notice notice--success" role="status">Настройки сохранены.</p>
+  {% endif %}
+{% endblock %}
+
+{% macro number(key, label, low=0, high=daily_max) %}
+  <div class="form-field">
+    <label class="form-field__label" for="{{ key }}">{{ label }}</label>
+    <input class="form-field__input" type="number" id="{{ key }}" name="{{ key }}" required
+           value="{{ values[key] }}" inputmode="numeric" min="{{ low }}" max="{{ high }}"
+           {{ invalid_attributes(field_errors, key) }} />
+    {{ field_error(field_errors, key) }}
+  </div>
+{% endmacro %}
+
+{% macro toggle(key, label, disabled=false) %}
+  <div>
+    <label class="checkbox-option">
+      <input type="checkbox" name="{{ key }}" value="1" {% if values[key] == "1" %}checked{% endif %}
+             {% if disabled %}disabled{% endif %} {{ invalid_attributes(field_errors, key) }} />
+      {{ label }}
+    </label>
+    {{ field_error(field_errors, key) }}
+  </div>
+{% endmacro %}
+
+{% macro choice(key, label, options, names) %}
+  <div class="form-field">
+    <label class="form-field__label" for="{{ key }}">{{ label }}</label>
+    <select class="form-field__input" id="{{ key }}" name="{{ key }}" {% if key != "fallback_model" %}required{% endif %} {{ invalid_attributes(field_errors, key) }}>
+      {% for option in options %}
+        <option value="{{ option }}" {% if values[key] == option %}selected{% endif %}>{{ names[option] }}</option>
+      {% endfor %}
+    </select>
+    {{ field_error(field_errors, key) }}
+  </div>
+{% endmacro %}
+
+{% block section %}
+  <div class="assistance">
+    <div class="assistance__bar">
+      <a href="/account/catalog">← Каталог</a>
+      <span>Редакция {{ page.settings.version }} ·
+        {% if page.settings.enabled and current.model not in page.available.ready %}Обработка недоступна
+        {% elif page.settings.enabled %}Включён{% else %}Выключен{% endif %}
+      </span>
+    </div>
+    {% if preview %}
+      {% include "management_app/features/configure_product_by_photo/preview.html" %}
+    {% else %}
+      {% set stale = values.version != current.version %}
+      {% if stale %}
+        <a href="{{ path }}" target="_blank" rel="noopener">Открыть свежую редакцию в новой вкладке</a>
+      {% endif %}
+      <form class="form form--flush" method="post" action="{{ path }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="version" value="{{ values.version }}" />
+        <section class="panel assistance__section" aria-labelledby="usage-title">
+          <h2 class="panel__title" id="usage-title">Помощник для всех городов</h2>
+          <div>
+            {{ toggle("enabled", "Включить помощника", not page.available.generation_available and not page.settings.enabled) }}
+            {% if not page.available.generation_available %}
+              <p class="form-field__hint">Обработка пока не подключена. Условия можно подготовить и сохранить заранее.</p>
+            {% elif not page.available.transcription_available %}
+              <p class="form-field__hint">Пока доступно только фото. Для запуска отключите голос на обоих тарифах.</p>
+            {% endif %}
+          </div>
+          <h3>Суточные лимиты проекта</h3>
+          <p class="form-field__hint">Счётчики обновятся {{ page.usage.resets_at | display_datetime }} МСК. Остаток рассчитан по сохранённым лимитам.</p>
+          <div class="assistance__grid assistance__grid--usage">
+            {% for key, label in counters.items() %}
+              {% set usage = page.usage[key] %}
+              <div>
+                {{ number(key, label) }}
+                <dl class="assistance__usage">
+                  <div><dt>Использовано</dt><dd>{{ usage.used }}</dd></div>
+                  <div><dt>В резерве</dt><dd>{{ usage.reserved }}</dd></div>
+                  <div><dt>Осталось</dt><dd>{{ usage.remaining(page.settings.limits[key]) }}</dd></div>
+                </dl>
+              </div>
+            {% endfor %}
+          </div>
+          <p class="form-field__hint">Заполнение учитывается за полезный результат. Описания и распознавания считаются отдельно. Для включения укажите положительные лимиты нужных действий.</p>
+        </section>
+
+        <section class="panel assistance__section" aria-labelledby="plans-title">
+          <h2 class="panel__title" id="plans-title">Возможности тарифов</h2>
+          <p class="form-field__hint">Эти лимиты не влияют на фото в карточке. Диктовать можно без снимков. Чтобы запретить вложения к записи, укажите 0 в поле «Фото с голосом».</p>
+          <div class="assistance__grid">
+            {% for policy in page.settings.policies %}
+              {% set prefix = policy.tariff ~ "_" %}
+              {% set maximum = tariff_limits[policy.tariff].max_product_photos %}
+              <div class="assistance__plan" role="group" aria-labelledby="{{ prefix }}title">
+                <h3 id="{{ prefix }}title">{{ tariff_names[policy.tariff] }}</h3>
+                {{ toggle(prefix ~ "photo_allowed", "Заполнение по фото") }}
+                {{ number(prefix ~ "max_photos", "Фото без голоса", 1, maximum) }}
+                {{ toggle(prefix ~ "voice_allowed", "Объяснить голосом") }}
+                {{ number(prefix ~ "max_photos_with_voice", "Фото с голосом", 0, maximum) }}
+                {{ number(prefix ~ "daily_fill_limit", "Заполнений в сутки на продавца") }}
+              </div>
+            {% endfor %}
+          </div>
+          <p class="form-field__hint">У продавца один лимит на все точки. Выключенные возможности сохраняют свои числовые настройки.</p>
+        </section>
+
+        <section class="panel assistance__section" aria-labelledby="ai-title">
+          <h2 class="panel__title" id="ai-title">Настройки ИИ</h2>
+          <div class="assistance__grid">
+            {{ choice("provider", "Провайдер", providers, providers) }}
+            <div class="form-field">
+              <button type="submit" class="button" name="action" value="provider" formnovalidate>Показать модели</button>
+              <span class="form-field__hint">После смены провайдера обновите список. Изменения пока не сохранятся.</span>
+            </div>
+            {% set keys = options | map(attribute="key") | list %}
+            {{ choice("model", "Модель", keys, models) }}
+            {{ choice("fallback_model", "Резервная модель", [""] + keys, models) }}
+            {{ choice("quality", "Профиль качества", qualities, quality_names) }}
+          </div>
+          <p class="form-field__hint">Резерв подходит только для новых заданий при сбое основной модели. Повторной отправки не будет.</p>
+          {% for model in options %}
+            <p class="form-field__hint">{{ model.label }} · до {{ model.max_photos }} фото.
+              {% if model.speech.recipient %}Голос обрабатывает {{ model.speech.recipient.label }}.{% else %}Голос недоступен до проверки распознавания.{% endif %}
+              {% if model.key not in page.available.ready %}Подключение не настроено или не разрешено в этом окружении.{% endif %}
+            </p>
+          {% endfor %}
+          <h3>Пауза при технических сбоях</h3>
+          <div class="assistance__grid assistance__grid--usage">
+            {{ number("failure_threshold", "Ошибок подряд", 1, max_failures) }}
+            {{ number("failure_window_seconds", "За сколько секунд", 1, max_interval) }}
+            {{ number("pause_seconds", "Пауза в секундах", 1, max_interval) }}
+          </div>
+          <p class="form-field__hint">Для всех тарифов. Успешный ответ сбрасывает серию. Уже назначенная пауза сохраняется. После неё пройдёт одно пробное задание.</p>
+          {% set reasons = {"technical": "Техническая ошибка", "connection": "Сбой связи", "quota": "Ограничение запросов", "configuration": "Проверьте доступ и ключ, затем выключите и включите помощника", "outage": "Подключение недоступно"} %}
+          {% for incident in page.incidents %}
+            {% set scope, key = incident.scope.split(":") %}
+            <p role="status">{{ providers[key] if scope == "provider" else models[key] if scope == "model" else "Распознавание голоса" }} · {{ reasons[incident.reason] }}.
+              {% if incident.retry_at and incident.reason != "configuration" %}Следующая проверка по запросу с {{ incident.retry_at | display_datetime }} МСК.{% endif %}
+            </p>
+          {% endfor %}
+          <div class="assistance__grid">
+            {{ choice("style", "Стиль описания", styles, style_names) }}
+            {{ number("target_length", "Желаемая длина в символах", length_min, length_max) }}
+          </div>
+          <div class="form-field">
+            <label class="form-field__label" for="additional_instruction">Дополнительное указание</label>
+            <textarea class="form-field__input" id="additional_instruction" name="additional_instruction"
+                      rows="3" maxlength="{{ instruction_max }}" placeholder="Сначала укажи размеры, если они известны"
+                      {{ invalid_attributes(field_errors, "additional_instruction") }}>{{ values.additional_instruction }}</textarea>
+            {{ field_error(field_errors, "additional_instruction") }}
+            <p class="form-field__hint">До {{ instruction_max }} символов. Уточните подачу текста. Перечень полей и правила проверки остаются прежними.</p>
+          </div>
+        </section>
+        {% if not stale %}
+          <button type="submit" class="button button--primary" name="action" value="preview">Проверить изменения</button>
+          <p class="form-field__hint">Предпросмотр не обращается к ИИ. Сохранение будет на следующем шаге.</p>
+        {% endif %}
+      </form>
+    {% endif %}
+  </div>
+{% endblock %}

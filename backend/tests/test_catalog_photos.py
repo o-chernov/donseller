@@ -4,6 +4,26 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from conftest import (
+    add_product,
+    confirm_email,
+    create_trade_point,
+    csrf_token_from,
+    insert_photo,
+    log_out,
+    new_photo_id,
+    own_photo_id,
+    parse_page,
+    product_form,
+    product_id_from,
+    query,
+    register,
+    seller_with_approved_trade_point,
+    set_trade_point_status,
+    trade_point_form,
+    trade_point_id_from,
+    trade_point_slug,
+)
 from fastapi.testclient import TestClient
 
 from app.core.errors import AppError
@@ -29,26 +49,6 @@ from app.modules.catalog.domain.product import (
 from app.modules.catalog.domain.product_photo import ProductPhoto
 from app.modules.photos.domain.photo import Photo
 from app.modules.tariffs.domain.tariff import TARIFF_LIMITS, Tariff
-from conftest import (
-    add_product,
-    confirm_email,
-    create_trade_point,
-    csrf_token_from,
-    insert_photo,
-    log_out,
-    new_photo_id,
-    own_photo_id,
-    parse_page,
-    product_form,
-    product_id_from,
-    query,
-    register,
-    seller_with_approved_trade_point,
-    set_trade_point_status,
-    trade_point_form,
-    trade_point_id_from,
-    trade_point_slug,
-)
 
 # Фото у товара и точки: сколько нужно и можно, порядок, чьи фото принимаются,
 # что отправляет запись на проверку снова, аватарка точки
@@ -273,14 +273,14 @@ def test_product_is_saved_with_photos_in_order(client: TestClient) -> None:
     # Форма правки — с теми же фото в том же порядке
     edit_page = client.get(f"/account/points/{trade_point_id}/products/{product_id}/edit").text
     assert _form_photo_ids(edit_page) == photo_ids
-    assert f"/media/photos/{photo_ids[0]}/medium.webp" in edit_page
+    assert f"/account/media/photos/{photo_ids[0]}/medium.webp" in edit_page
     assert "<span data-photo-count>3</span> из 5" in edit_page
     # В списке — миниатюра главного и ссылки на все большие для просмотра
     page = client.get(f"/account/points/{trade_point_id}").text
-    assert f'src="/media/photos/{photo_ids[0]}/small.webp"' in page
-    assert f'src="/media/photos/{photo_ids[1]}/small.webp"' not in page
+    assert f'src="/account/media/photos/{photo_ids[0]}/small.webp"' in page
+    assert f'src="/account/media/photos/{photo_ids[1]}/small.webp"' not in page
     for photo_id in photo_ids:
-        assert f'href="/media/photos/{photo_id}/large.webp"' in page
+        assert f'href="/account/media/photos/{photo_id}/large.webp"' in page
     assert 'data-photo-width="600" data-photo-height="600"' in page
     assert '<span class="product-thumbnail__count" aria-hidden="true">3</span>' in page
 
@@ -348,7 +348,7 @@ def test_photos_survive_error_in_other_field(client: TestClient) -> None:
     assert _form_photo_ids(product.text) == photo_ids
     assert _form_photo_ids(trade_point.text) == photo_ids
     assert f'name="avatar_photo_id" value="{avatar_id}"' in trade_point.text
-    assert f"/media/photos/{avatar_id}/small.webp" in trade_point.text
+    assert f"/account/media/photos/{avatar_id}/small.webp" in trade_point.text
 
 
 # Подделанная форма с тысячей id не рисует тысячу плиток
@@ -416,9 +416,9 @@ def test_trade_point_is_saved_with_photos_and_avatar(seller: TestClient) -> None
     trade_point_id = trade_point_id_from(response)
     assert _trade_point_photos(trade_point_id) == photo_ids
     page = seller.get(f"/account/points/{trade_point_id}").text
-    assert f'<img class="trade-point-avatar " src="/media/photos/{avatar_id}/small.webp"' in page
+    assert f'<img class="trade-point-avatar " src="/account/media/photos/{avatar_id}/small.webp"' in page
     for photo_id in photo_ids:
-        assert f'href="/media/photos/{photo_id}/large.webp"' in page
+        assert f'href="/account/media/photos/{photo_id}/large.webp"' in page
     edit_page = seller.get(f"/account/points/{trade_point_id}/edit").text
     assert _form_photo_ids(edit_page) == photo_ids
     assert f'name="avatar_photo_id" value="{avatar_id}"' in edit_page

@@ -1,0 +1,95 @@
+{% from "site/templates/icons.html" import icon %}
+
+{# Без обработчика отправки панель закрыта. Звук остаётся вне обычного POST. #}
+{% macro voice_controls(seconds, remaining) -%}
+  <div class="photo-assistant__voice" data-product-voice data-seconds="{{ seconds }}" hidden>
+    <div class="photo-assistant__attachments" data-voice-attachments hidden>
+      <div class="photo-assistant__selection">
+        <span data-voice-selection aria-live="polite"></span>
+        <button type="button" class="button-link" data-voice-clear aria-pressed="true">Без фото</button>
+      </div>
+      <div class="photo-assistant__photos" data-voice-choices role="group"
+           aria-label="Фото к голосовому пояснению" aria-describedby="voice-selection-hint"></div>
+      <p class="photo-assistant__hint" id="voice-selection-hint" data-voice-selection-hint hidden></p>
+    </div>
+    <button class="button photo-assistant__start" type="button" data-voice-start
+            aria-describedby="voice-hint assistant-recipient" {% if not remaining %}disabled{% endif %}>
+      {{ icon("microphone") }} Объяснить голосом
+    </button>
+    <p id="voice-hint" class="photo-assistant__hint">
+      До {{ seconds }} секунд · <span data-voice-count>Без фото</span>.
+      Опишите только товар. Не называйте имена, контакты, адреса и данные документов.
+    </p>
+    <p class="photo-assistant__message" data-voice-status role="status"></p>
+    <span class="photo-assistant__timer" data-voice-timer role="timer" hidden></span>
+    <progress max="{{ seconds }}" value="0" aria-label="Длительность записи" hidden></progress>
+    <div class="photo-assistant__actions" data-voice-actions hidden>
+      <button class="button button--primary" type="button" aria-describedby="assistant-recipient" data-voice-stop hidden>Остановить и заполнить</button>
+      <button class="button button--primary" type="button" aria-describedby="assistant-recipient" data-voice-confirm hidden>Заполнить</button>
+      <button class="button-link" type="button" data-voice-cancel hidden>Отмена</button>
+    </div>
+  </div>
+{%- endmacro %}
+
+{# У помощника нет именованных полей. Даже после замены подсказки обычная
+   отправка передаёт только существующие поля карточки и id из загрузчика. #}
+{% macro photo_assistance(assistance, action, point_id) -%}
+  {% set access = assistance.access %}
+  <section class="photo-assistant" hidden aria-labelledby="photo-assistant-title"
+           data-product-by-photo data-base="/api/points/{{ point_id }}/product-by-photo"
+           data-action-token="{{ action }}" data-version="{{ access.settings_version }}"
+           data-recipient="{{ assistance.recipient.label }}"
+           {% if assistance.photo_paused %}data-photo-paused{% endif %}
+           {% if assistance.voice_paused %}data-voice-paused{% endif %}
+           data-limit="{{ access.max_photos }}" data-remaining="{{ access.remaining_fills }}"
+           {% if access.voice_allowed %}data-voice-remaining="{{ access.remaining_voice_fills }}"
+           data-voice-limit="{{ access.max_photos_with_voice }}"{% endif %}
+           data-reset="{{ access.resets_at.isoformat() }}">
+    <div class="photo-assistant__header">
+      <h2 class="photo-assistant__title" id="photo-assistant-title">{{ icon("sparkles") }}Товар по фото</h2>
+      <span class="photo-assistant__count" data-remaining-label>Осталось сегодня — {{ access.remaining_fills }}</span>
+    </div>
+    <p class="photo-assistant__hint" id="assistant-recipient" data-recipient-label></p>
+    <div data-assistant-pause hidden>
+      <p class="photo-assistant__message" role="status" data-pause-message></p>
+      <button type="button" class="button-link" data-check-assistant>Проверить снова</button>
+    </div>
+    <div class="photo-assistant__selection">
+      <span data-selection aria-live="polite">Добавьте фото товара</span>
+      <button class="button-link" type="button" data-choose-photos hidden
+              aria-controls="assistant-photos" aria-expanded="false">Выбрать фото</button>
+    </div>
+    <p class="photo-assistant__hint" id="assistant-selection-hint" data-selection-hint hidden></p>
+    <div class="photo-assistant__photos" id="assistant-photos" role="group"
+         aria-label="Фото для ИИ" aria-describedby="assistant-selection-hint" data-choices hidden></div>
+    <div class="photo-assistant__actions">
+      <button type="button" class="button photo-assistant__start" aria-describedby="assistant-recipient" data-fill disabled>
+        <span class="photo-assistant__spinner" aria-hidden="true" hidden></span>
+        <span data-fill-label>Заполнить по фото</span>
+      </button>
+      <button type="button" class="button-link" data-undo hidden>Отменить заполнение</button>
+      <button type="button" class="button-link" data-discard-retry hidden>Удалить запись</button>
+    </div>
+    <p class="photo-assistant__message" data-assistant-status role="status" aria-live="polite"></p>
+    <p class="photo-assistant__hint" data-photo-needed hidden>Для отправки на проверку добавьте фото.</p>
+    {% if access.voice_allowed %}
+      {{ voice_controls(assistance.max_recording_seconds, access.remaining_voice_fills) }}
+    {% endif %}
+    <p class="photo-assistant__hint" data-repeat-warning hidden>Новое заполнение потратит ещё одну попытку.</p>
+    {% set extra = assistance.benefits %}
+    {% if extra %}
+      <details class="photo-assistant__benefits" data-benefits>
+        <summary>{{ icon("lock") }} В Pro
+          {% if extra.max_photos %} · до {{ extra.max_photos }} фото{% endif %}
+          {% if extra.voice %} · объяснение голосом{% endif %}
+          {% if extra.max_photos_with_voice %} · до {{ extra.max_photos_with_voice }} фото с голосом{% endif %}
+        </summary>
+        {% if extra.voice %}<p>Можно описать товар голосом за {{ assistance.max_recording_seconds }} секунд даже без фото.</p>{% endif %}
+        {% if extra.max_photos %}<p>Можно показать один товар с разных сторон за одно заполнение. Лимит фото в самой карточке задаётся отдельно.</p>{% endif %}
+        {% if extra.max_photos_with_voice %}
+          <p>К голосовому пояснению можно приложить до {{ extra.max_photos_with_voice }} фото. Снимки выбираете вы.</p>
+        {% endif %}
+      </details>
+    {% endif %}
+  </section>
+{%- endmacro %}

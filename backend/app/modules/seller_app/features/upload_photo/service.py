@@ -3,17 +3,19 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.images import ImageProcessingBusy, image_processing_slot
 from app.core.rate_limit import InMemoryRateLimiter
+from app.core.settings import settings
 from app.modules.auth.domain.user import User
 from app.modules.photos.domain.errors import (
     PhotosTemporarilyUnavailable,
     PhotoUploadLimitReached,
 )
 from app.modules.photos.domain.photo import PhotoView, photo_view
-from app.modules.photos.domain.photo_intake import add_photo, prepare_photo, save_photo_files
+from app.modules.photos.domain.photo_intake import add_photo, prepare_photo
 from app.modules.seller_app.domain.errors import EmailNotConfirmed
 
 # Загрузить фото: оно уходит на сервер сразу после выбора, до сохранения формы.
@@ -27,6 +29,7 @@ PHOTO_UPLOADS_PER_SELLER = InMemoryRateLimiter(max_attempts=1000, window_seconds
 # Сколько читать файл. На сервере он уже целиком принят nginx и читается
 # мгновенно; без предела медленный отправитель держал бы место в очереди
 FILE_READ_TIMEOUT_SECONDS = 30
+FILE_WRITE_TIMEOUT_SECONDS = 15
 
 
 # read_file отдаёт содержимое файла. Сервис зовёт её сам, когда дождался места
@@ -49,15 +52,25 @@ async def upload_photo(
     # Отпустить подключение к базе: дальше — очередь, процессор и сеть. Иначе
     # десяток загрузок занял бы все подключения, и сайт ждал бы вместе с ними
     await session.commit()
+    if settings.TEMPORARY_PHOTO_LIMIT_MIB == 0:
+        raise PhotosTemporarilyUnavailable()
 
     try:
         async with image_processing_slot():
             async with asyncio.timeout(FILE_READ_TIMEOUT_SECONDS):
                 content = await read_file()
             prepared = await prepare_photo(content)
-            photo = add_photo(session, seller_id, prepared, now)
-            await session.commit()
-            await save_photo_files(photo.id, prepared)
-    except (ImageProcessingBusy, TimeoutError) as error:
-        raise PhotosTemporarilyUnavailable() from error
+            async with asyncio.timeout(FILE_WRITE_TIMEOUT_SECONDS):
+                photo = await add_photo(
+                    session, seller_id, prepared, now,
+                    temporary_limit=settings.TEMPORARY_PHOTO_LIMIT_MIB * 1024 * 1024,
+                )
+                await session.commit()
+    except PhotosTemporarilyUnavailable:
+        await session.rollback()
+        raise
+    except (ImageProcessingBusy, TimeoutError, DBAPIError):
+        await session.rollback()
+        # Сообщение драйвера может содержать значения из строки с байтами.
+        raise PhotosTemporarilyUnavailable() from None
     return photo_view(photo)

@@ -1,80 +1,74 @@
 import asyncio
-import os
-import tempfile
 import uuid
 from collections.abc import Iterator
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import asyncpg
 import pytest
-from dotenv import dotenv_values
-from sqlalchemy.engine import make_url
+from alembic.config import Config
+from fastapi.testclient import TestClient
 
-# Тесты работают с отдельной базой donseller_test на том же сервере PostgreSQL,
-# что и локальная база из .env. Адрес подменяем до импорта приложения:
-# движок базы создаётся при импорте
-TEST_DATABASE_NAME = "donseller_test"
-_local_database_url = make_url(dotenv_values(".env")["DATABASE_URL"])
-_test_database_url = _local_database_url.set(database=TEST_DATABASE_NAME)
-os.environ["DATABASE_URL"] = _test_database_url.render_as_string(hide_password=False)
+# Задать тестовую БД и закрыть внешние подключения до первого импорта app.
+from local_test_environment import LOCAL_DATABASE_URL, TEST_DATABASE_NAME
+from local_test_environment import MEDIA_DIR as MEDIA_DIR  # noqa: PLC0414 — путь для тестов файлов
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-# Фото тестов — в своей временной папке, а не там, где фото разработчика.
-# Папка исчезнет вместе с процессом
-_media_directory = tempfile.TemporaryDirectory(
-    prefix="donseller-test-media-", ignore_cleanup_errors=True
-)
-MEDIA_DIR = Path(_media_directory.name)
-os.environ["FILE_STORAGE"] = "local"
-os.environ["MEDIA_URL"] = "/media"
-os.environ["LOCAL_MEDIA_DIR"] = str(MEDIA_DIR)
-
-from alembic import command  # noqa: E402
-from alembic.config import Config  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import text  # noqa: E402
-
-from app.core.database import worker_session  # noqa: E402
-from app.core.outbox import relay_outbox_events  # noqa: E402
-from app.main import app  # noqa: E402
-from app.modules.auth.features.change_password.service import (  # noqa: E402
+from alembic import command
+from app.core.database import worker_session
+from app.core.outbox import relay_outbox_events
+from app.main import app
+from app.modules.auth.features.change_password.service import (
     CODE_RESENDS_PER_USER,
     CURRENT_PASSWORD_CHECKS_PER_USER,
 )
-from app.modules.auth.features.confirm_email.pages import (  # noqa: E402
+from app.modules.auth.features.confirm_email.pages import (
     CONFIRMATION_RESENDS_PER_USER,
 )
-from app.modules.auth.features.login.pages import LOGIN_ATTEMPTS_PER_IP  # noqa: E402
-from app.modules.auth.features.password_reset.pages import (  # noqa: E402
+from app.modules.auth.features.login.pages import LOGIN_ATTEMPTS_PER_IP
+from app.modules.auth.features.password_reset.pages import (
     PASSWORD_RESET_REQUESTS_PER_IP,
 )
-from app.modules.auth.features.password_reset.service import (  # noqa: E402
+from app.modules.auth.features.password_reset.service import (
     PASSWORD_RESET_EMAILS_PER_ADDRESS,
 )
-from app.modules.auth.features.register.pages import (  # noqa: E402
+from app.modules.auth.features.register.pages import (
     REGISTRATION_ATTEMPTS_PER_IP,
 )
-from app.modules.auth.subscribers import (  # noqa: E402
+from app.modules.auth.subscribers import (
     send_email_confirmation,
     send_password_change_code,
     send_password_changed_notice,
     send_password_reset_link,
 )
-from app.modules.seller_app.features.upload_photo.service import (  # noqa: E402
+from app.modules.seller_app.features.read_photo_job.api import JOB_READS_PER_IP
+from app.modules.seller_app.features.request_product_suggestion.api import (
+    SUGGESTIONS_PER_IP,
+)
+from app.modules.seller_app.features.upload_photo.service import (
     PHOTO_UPLOADS_PER_SELLER,
 )
-from app.modules.seller_app.subscribers import (  # noqa: E402
+from app.modules.seller_app.subscribers import (
     send_campaign_cancelled_notice,
     send_moderation_notice,
     send_place_awarded_notice,
 )
-from app.modules.site.features.reveal_phone.pages import PHONE_REVEALS_PER_IP  # noqa: E402
-from app.worker import EVENT_SUBSCRIBERS  # noqa: E402
+from app.modules.site.features.reveal_phone.pages import PHONE_REVEALS_PER_IP
+from app.worker import EVENT_SUBSCRIBERS
 
 # Справочники (регионы, города, категории) заполняет миграция — их не очищаем,
 # а возвращаем к исходному виду (_reset_database)
 APPLICATION_TABLES = (
+    "product_opinions",
+    "photo_publications",
+    "temporary_photo_files",
+    "product_assistance_job_photos",
+    "product_assistance_health",
+    "product_assistance_job_recordings",
+    "product_assistance_jobs",
+    "product_assistance_project_usage",
+    "product_assistance_seller_usage",
     "storefront_banners",
     "trade_point_phones",
     "phone_reveal_counts",
@@ -100,6 +94,8 @@ APPLICATION_TABLES = (
     "users",
 )
 RATE_LIMITERS = (
+    JOB_READS_PER_IP,
+    SUGGESTIONS_PER_IP,
     PHONE_REVEALS_PER_IP,
     CODE_RESENDS_PER_USER,
     CONFIRMATION_RESENDS_PER_USER,
@@ -128,7 +124,7 @@ GOOD_PASSWORD = "lantern-orange-2026"
 # База для тестов создаётся заново на каждый прогон, схема — миграциями:
 # так тесты проверяют и саму миграцию
 async def _recreate_test_database() -> None:
-    admin_url = _local_database_url.set(database="postgres")
+    admin_url = LOCAL_DATABASE_URL.set(database="postgres")
     connection = await asyncpg.connect(admin_url.render_as_string(hide_password=False))
     try:
         await connection.execute(f'DROP DATABASE IF EXISTS "{TEST_DATABASE_NAME}" WITH (FORCE)')
@@ -152,6 +148,21 @@ DEFAULT_ACTIVITY_THRESHOLD = 5
 async def _reset_database() -> None:
     async with worker_session() as session:
         await session.execute(text(f"TRUNCATE {', '.join(APPLICATION_TABLES)} CASCADE"))
+        await session.execute(text(
+            "UPDATE product_opinion_settings SET version=1, enabled=false, model='yandex_flash', daily_limit=0"
+        ))
+        await session.execute(text(
+            "UPDATE product_assistance_settings SET version=1, enabled=false, fills=0, "
+            "descriptions=0, transcriptions=0, model='primary', quality='standard', "
+            "provider='deepseek', fallback_model=NULL, failure_threshold=2, "
+            "failure_window_seconds=60, pause_seconds=60, "
+            "style='neutral', target_length=180, additional_instruction=''"
+        ))
+        await session.execute(text(
+            "UPDATE product_assistance_policies SET photo_allowed=true, daily_fill_limit=0, "
+            "max_photos=CASE WHEN tariff='free' THEN 1 ELSE 5 END, voice_allowed=(tariff='pro'), "
+            "max_photos_with_voice=CASE WHEN tariff='free' THEN 1 ELSE 2 END"
+        ))
         await session.execute(
             text(
                 "UPDATE cities SET stage = CASE WHEN name = :city THEN 'recruiting'"
@@ -271,6 +282,18 @@ def query(statement: str, **parameters: object) -> list:
             return rows
 
     return asyncio.run(run())
+
+
+async def wait_until_blocked(holder: AsyncSession, task: asyncio.Task) -> None:
+    """Дождаться реального ожидания блокировки без предположений о скорости БД."""
+    blocked = text(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() "
+        "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+    )
+    while not task.done() and not await holder.scalar(blocked):
+        await holder.execute(text("SELECT pg_stat_clear_snapshot()"))
+        await asyncio.sleep(0.01)
+    assert not task.done()
 
 
 def set_cookie_headers(response) -> list[str]:
@@ -453,6 +476,17 @@ def add_product(client: TestClient, trade_point_id: str, **overrides: object):
 # Id товара из редиректа после добавления: …#product-<id>
 def product_id_from(response) -> str:
     return response.headers["location"].rsplit("#product-", 1)[1]
+
+
+def approved_content(kind: str, item_id: str | uuid.UUID, requested_at: str) -> dict:
+    """Проверить единственное решение об этой версии и вернуть снимок из журнала."""
+    decision, = query(
+        "SELECT checked_content, moderation_requested_at, verdict FROM moderation_decisions "
+        "WHERE item_kind=:kind AND item_id=:id", kind=kind, id=uuid.UUID(str(item_id)),
+    )
+    assert decision["verdict"] == "approved"
+    assert decision["moderation_requested_at"].isoformat() == requested_at
+    return decision["checked_content"]
 
 
 # Письмо, которое подписчик отправил бы через SMTP

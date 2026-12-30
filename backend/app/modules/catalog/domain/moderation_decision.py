@@ -25,6 +25,7 @@ from app.modules.catalog.domain.moderation import (
     RejectionReason,
     should_apply_verdict,
 )
+from app.modules.catalog.domain.photo_publication import schedule_approved_photos
 
 # Журнал решений проверки: только дополняется, каждое решение — новая строка,
 # действует последнее. Решение записывает одно правило для админа и ИИ
@@ -75,11 +76,8 @@ def _record_verdict(
     subject: ModerationSubject,
     verdict: ModerationVerdict,
     rejection: Rejection | None,
-    checked_requested_at: datetime,
     moderator: Moderator,
-) -> bool:
-    if not should_apply_verdict(subject.item, verdict, checked_requested_at):
-        return False
+) -> None:
     decision = ModerationDecision(
         id=uuid7(),
         item_kind=subject.kind,
@@ -98,22 +96,23 @@ def _record_verdict(
     event = _DECISION_EVENTS.get((subject.kind, verdict))
     if event is not None:
         add_event(session, event, {"decision_id": str(decision.id)})
-    return True
 
 
 # Одобрить запись — правило для админа и ИИ. checked_requested_at — версия,
 # которую видел проверяющий (время отправки на проверку). Статус, журнал
 # и событие для письма — в одной транзакции, коммитит вызвавший сервис.
 # Возвращает, применено ли решение: повтор того же ничего не меняет
-def record_approval(
+async def record_approval(
     session: AsyncSession,
     subject: ModerationSubject,
     checked_requested_at: datetime,
     moderator: Moderator,
 ) -> bool:
-    return _record_verdict(
-        session, subject, ModerationVerdict.APPROVED, None, checked_requested_at, moderator
-    )
+    if not should_apply_verdict(subject.item, ModerationVerdict.APPROVED, checked_requested_at):
+        return False
+    await schedule_approved_photos(session, subject)
+    _record_verdict(session, subject, ModerationVerdict.APPROVED, None, moderator)
+    return True
 
 
 # Отклонить запись: то же правило, причина и комментарий — из parse_rejection
@@ -124,9 +123,10 @@ def record_rejection(
     checked_requested_at: datetime,
     moderator: Moderator,
 ) -> bool:
-    return _record_verdict(
-        session, subject, ModerationVerdict.REJECTED, rejection, checked_requested_at, moderator
-    )
+    if not should_apply_verdict(subject.item, ModerationVerdict.REJECTED, checked_requested_at):
+        return False
+    _record_verdict(session, subject, ModerationVerdict.REJECTED, rejection, moderator)
+    return True
 
 
 # Последнее решение о каждой из записей: {item_id: решение}. Один запрос

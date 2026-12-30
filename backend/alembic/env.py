@@ -1,7 +1,6 @@
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -16,10 +15,13 @@ import app.modules.auth.domain.personal_data_consent
 import app.modules.auth.domain.user
 import app.modules.auth.domain.user_session
 import app.modules.catalog.domain.moderation_decision
+import app.modules.catalog.domain.opinion_settings
 import app.modules.catalog.domain.phone_reveal_action
 import app.modules.catalog.domain.phone_reveal_count
+import app.modules.catalog.domain.photo_publication
 import app.modules.catalog.domain.product
 import app.modules.catalog.domain.product_category
+import app.modules.catalog.domain.product_opinion
 import app.modules.catalog.domain.product_photo
 import app.modules.catalog.domain.storefront_banner
 import app.modules.catalog.domain.trade_point
@@ -28,9 +30,18 @@ import app.modules.catalog.domain.trade_point_photo
 import app.modules.cities.domain.city
 import app.modules.management_app.domain.user_block
 import app.modules.photos.domain.photo
+import app.modules.photos.domain.temporary_photo_file
+import app.modules.product_by_photo.domain.availability
+import app.modules.product_by_photo.domain.job
+import app.modules.product_by_photo.domain.job_photo
+import app.modules.product_by_photo.domain.job_recording
+import app.modules.product_by_photo.domain.settings
+import app.modules.product_by_photo.domain.tariff_policy
+import app.modules.product_by_photo.domain.usage
 import app.modules.seller_campaigns.domain.campaign
 import app.modules.seller_campaigns.domain.campaign_award
-import app.modules.seller_campaigns.domain.campaign_run
+import app.modules.seller_campaigns.domain.campaign_run  # noqa: F401 — регистрация таблиц в Base.metadata
+from alembic import context
 from app.core.database import Base
 from app.core.settings import settings
 

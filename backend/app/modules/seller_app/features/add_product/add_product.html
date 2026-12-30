@@ -6,6 +6,10 @@
 {% block scripts %}
   <script src="{{ url_for('static', path='js/blocked-choice.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/photo-uploader.js') }}" type="module"></script>
+  {% if add_form.assistance %}
+    <link rel="stylesheet" href="{{ url_for('static', path='css/product-by-photo.css') }}" />
+    <script src="{{ url_for('static', path='js/product-by-photo.js') }}" type="module"></script>
+  {% endif %}
 {% endblock %}
 
 {# Новый товар — только у одобренной точки в подключённом городе. Иначе
@@ -20,6 +24,8 @@
         "Отправить на проверку",
         "Товар проверит модератор. До одобрения покупатели его не видят.",
         point_path,
+        assistance=add_form.assistance, assistance_action=assistance_action,
+        point_id=add_form.trade_point_id,
       ) }}
     </div>
   {% else %}

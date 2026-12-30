@@ -97,6 +97,12 @@
     Товары можно добавлять, когда точка пройдёт проверку, а её город будет подключён
   {%- elif error.code == "CATALOG_MODERATION_ITEM_CHANGED" -%}
     Запись изменилась или уже проверена — посмотрите её ещё раз
+  {%- elif error.code == "CATALOG_OPINION_UNAVAILABLE" -%}
+    Второе мнение недоступно. Проверьте настройки и фотографии или рассмотрите товар вручную
+  {%- elif error.code == "CATALOG_INVALID_OPINION_SETTINGS" -%}
+    Проверьте провайдера и модель. Для включения укажите положительный суточный лимит
+  {%- elif error.code == "CATALOG_OPINION_LIMIT_REACHED" -%}
+    Суточный лимит второго мнения исчерпан. Товар можно проверить вручную
   {%- elif error.code == "CATALOG_REJECTION_REASON_REQUIRED" -%}
     Выберите причину отказа из списка
   {%- elif error.code == "CATALOG_REJECTION_COMMENT_REQUIRED" -%}
@@ -223,6 +229,28 @@
     Название введено не так, как оно написано. Акция не удалена
   {%- elif error.code == "SELLER_EMAIL_NOT_CONFIRMED" -%}
     Сначала подтвердите email — ссылку мы отправили в письме
+  {%- elif error.code == "PRODUCT_BY_PHOTO_SETTINGS_CHANGED" -%}
+    Настройки уже изменились. Ваши правки остались в форме. Откройте свежую редакцию и сравните значения.
+  {%- elif error.code == "PRODUCT_BY_PHOTO_INVALID_SETTING" -%}
+    {%- if error.params.reason == "range" -%}
+      Введите число от {{ error.params.minimum }} до {{ error.params.maximum }}
+    {%- elif error.params.reason == "number" -%}
+      Введите целое неотрицательное число до 10 цифр
+    {%- elif error.params.reason == "choice" -%}
+      Выберите доступный вариант
+    {%- elif error.params.reason == "length" -%}
+      Сократите указание до {{ error.params.maximum }} символов
+    {%- elif error.params.reason == "generation" -%}
+      Обработка пока не подключена. Сохраните условия с выключенным помощником.
+    {%- elif error.params.reason == "text_only" -%}
+      Модель не поддерживает заполнение по голосу без фото
+    {%- elif error.params.reason == "speech" -%}
+      Распознавание речи пока не подключено. Отключите голос на этом тарифе.
+    {%- elif error.params.reason == "confirmation" -%}
+      Подтверждение недействительно или истекло. Проверьте настройки ещё раз.
+    {%- else -%}
+      Проверьте состав формы и отправьте её ещё раз
+    {%- endif -%}
   {%- elif error.code == "CSRF_TOKEN_INVALID" -%}
     Страница устарела. Отправьте форму ещё раз
   {%- else -%}

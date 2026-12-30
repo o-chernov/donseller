@@ -80,9 +80,10 @@ async def load_banner_form(
     )
     if banner is None:
         return BannerForm(point.id, BannerInput(), products, categories, None, None, None)
+    hidden_reason = await banner_hidden_reason(session, banner, now)
     values = BannerInput(
         title=banner.title,
-        photo_id=str(banner.photo_id),
+        photo_id="" if hidden_reason == BannerHiddenReason.WITHDRAWN else str(banner.photo_id),
         first_day=banner.starts_at.astimezone(DISPLAY_TIMEZONE).date().isoformat(),
         last_day=(banner.ends_at.astimezone(DISPLAY_TIMEZONE).date() - timedelta(days=1)).isoformat(),
         product_id=str(banner.product_id or ""),
@@ -99,7 +100,7 @@ async def load_banner_form(
         products,
         categories,
         banner.moderation_status,
-        await banner_hidden_reason(session, banner, now),
+        hidden_reason,
         rejection,
     )
 

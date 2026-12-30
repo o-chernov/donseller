@@ -1,0 +1,92 @@
+{% from "site/templates/icons.html" import icon %}
+{% macro change(key, label, names=none) %}
+  {% if current[key] != values[key] %}
+    <li><strong>{{ label }}</strong>
+      <span>{{ names[current[key]] if names else current[key] or "Без указания" }} → {{ names[values[key]] if names else values[key] or "Без указания" }}</span>
+    </li>
+  {% endif %}
+{% endmacro %}
+
+<section class="panel assistance__section" aria-labelledby="preview-title">
+  <h2 class="panel__title" id="preview-title">Проверить изменения</h2>
+  {% if values == current %}
+    <p>Значения совпадают с сохранёнными.</p>
+  {% else %}
+    {% set switches = {"1": "Включено", "": "Выключено"} %}
+    <ul class="assistance__changes">
+      {{ change("enabled", "Помощник", switches) }}
+      {% for key, label in counters.items() %}
+        {{ change(key, label ~ " за сутки") }}
+      {% endfor %}
+      {% for policy in preview.proposed.policies %}
+        {% set prefix = policy.tariff ~ "_" %}
+        {% set name = tariff_names[policy.tariff] ~ " · " %}
+        {{ change(prefix ~ "photo_allowed", name ~ "Заполнение по фото", switches) }}
+        {{ change(prefix ~ "max_photos", name ~ "Фото без голоса") }}
+        {{ change(prefix ~ "voice_allowed", name ~ "Объяснить голосом", switches) }}
+        {{ change(prefix ~ "max_photos_with_voice", name ~ "Фото с голосом") }}
+        {{ change(prefix ~ "daily_fill_limit", name ~ "Заполнений на продавца") }}
+      {% endfor %}
+      {{ change("provider", "Провайдер", providers) }}
+      {{ change("model", "Модель", models) }}
+      {{ change("fallback_model", "Резервная модель", models) }}
+      {{ change("failure_threshold", "Ошибок подряд") }}
+      {{ change("failure_window_seconds", "Окно подсчёта, с") }}
+      {{ change("pause_seconds", "Пауза, с") }}
+      {{ change("quality", "Профиль качества", quality_names) }}
+      {{ change("style", "Стиль", style_names) }}
+      {{ change("target_length", "Длина описания") }}
+      {{ change("additional_instruction", "Дополнительное указание") }}
+    </ul>
+  {% endif %}
+  <p>Получатель материалов — {{ providers[values.provider] }}. Модель — {{ models[values.model] }}. Резерв — {{ models[values.fallback_model] }}.</p>
+  <p>Передаются выбранные фото и справочник категорий.{% if preview.proposed.policies | selectattr("voice_allowed") | list %} Для диктовки передаётся запись, а затем текст распознанной речи.{% endif %}</p>
+  {% if not preview.proposed.enabled %}
+    <p class="form-field__hint">После сохранения помощник будет выключен. Продавцы смогут заполнять карточки вручную.</p>
+  {% endif %}
+</section>
+<section class="panel assistance__section" aria-labelledby="example-title">
+  <h2 class="panel__title" id="example-title">Пример для продавца после включения</h2>
+  <p class="form-field__hint">Учитываем расход проекта за сегодня. В примере продавец ещё не использовал свой лимит.</p>
+  <div class="assistance__grid">
+    {% for example in preview.tariffs %}
+      <div class="assistance__plan">
+        <h3>{{ tariff_names[example.tariff] }}</h3>
+        {% if example.form %}
+          {% set access = example.form.access %}
+          {% if access.photo_allowed %}
+            <p>Заполнить по фото · до {{ access.max_photos }} фото</p>
+          {% endif %}
+          {% if access.voice_allowed %}
+            <p>Объяснить голосом · до {{ example.form.max_recording_seconds }} сек.
+              {% if access.max_photos_with_voice %}Можно приложить до {{ access.max_photos_with_voice }} фото.{% else %}Без фото.{% endif %}</p>
+          {% endif %}
+          <p class="form-field__hint">Осталось заполнений — {{ access.remaining_fills }}{% if access.voice_allowed %}, из них с голосом — {{ access.remaining_voice_fills }}{% endif %}</p>
+          {% set benefits = example.form.benefits %}
+          {% if benefits %}
+            <p class="assistance__benefits">{{ icon("lock") }} Pro
+              {% if benefits.max_photos %} · до {{ benefits.max_photos }} фото{% endif %}
+              {% if benefits.voice %} · объяснение голосом{% endif %}
+              {% if benefits.max_photos_with_voice %} · до {{ benefits.max_photos_with_voice }} фото с голосом{% endif %}
+            </p>
+          {% endif %}
+        {% else %}
+          <p>Блок помощника скрыт.</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</section>
+<section class="panel assistance__section" aria-labelledby="prompt-title">
+  <h2 class="panel__title" id="prompt-title">Указание для ИИ</h2>
+  <p class="form-field__hint">{{ models[values.model] }} · {{ quality_names[values.quality] }}. Доступны только название, категория из списка и описание. Цена остаётся за продавцом.</p>
+  <p class="assistance__instruction">{{ preview.instruction }}</p>
+</section>
+<form class="assistance__actions" method="post" action="{{ path }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <input type="hidden" name="confirmation" value="{{ confirmation }}" />
+  {% if values != current %}
+    <button class="button button--primary" type="submit" name="action" value="save">Сохранить изменения</button>
+  {% endif %}
+  <button class="button button--secondary" type="submit" name="action" value="edit">Вернуться к правкам</button>
+</form>

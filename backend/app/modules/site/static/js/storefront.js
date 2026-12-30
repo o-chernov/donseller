@@ -22,7 +22,11 @@ for (const form of document.querySelectorAll("[data-reveal-phone]")) {
     const button = form.querySelector("button");
     button.disabled = true;
     try {
-      const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+      // Подписанное поле name="action" перекрывает свойство form.action.
+      const response = await fetch(form.getAttribute("action"), {
+        method: "POST",
+        body: new FormData(form),
+      });
       const html = new DOMParser().parseFromString(await response.text(), "text/html");
       const number = html.querySelector('a[href^="tel:"]');
       if (response.ok && number) {

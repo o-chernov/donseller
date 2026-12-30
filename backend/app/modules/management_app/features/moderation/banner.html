@@ -1,5 +1,7 @@
 <p class="moderation-card__meta">Точка «{{ item.trade_point_name }}»</p>
-{% call photo_link(item.photo.view, item.photo.view.medium_url, item.name, "moderation-photos__photo") %}{{ new_photo_mark(item.photo) }}{% endcall %}
+{% if item.photo.view %}
+  {% call photo_link(item.photo.view, item.photo.view.medium_url, item.name, "moderation-photos__photo") %}{{ new_photo_mark(item.photo) }}{% endcall %}
+{% endif %}
 <dl class="moderation-card__fields">
   {{ text_field("Показ с", item.starts_at | display_datetime) }}
   {{ text_field("До (не включая)", item.ends_at | display_datetime) }}

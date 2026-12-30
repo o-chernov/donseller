@@ -5,16 +5,8 @@ import uuid
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
-
-from app.core import images
-from app.core.database import engine
-from app.core.file_storage import FileStorage, FileStorageError
-from app.main import MAX_REQUEST_BYTES, app
-from app.modules.photos.domain import photo_intake
-from app.modules.seller_app.features.upload_photo import service as upload_service
 from conftest import MEDIA_DIR, confirm_email, csrf_token_from, query, register
+from fastapi.testclient import TestClient
 from photo_files import (
     EXIF_DESCRIPTION,
     EXIF_GPS,
@@ -23,6 +15,15 @@ from photo_files import (
     opened,
     picture,
 )
+from PIL import Image
+
+from app.core import images
+from app.core.database import engine
+from app.core.file_storage import get_file_storage
+from app.core.settings import settings
+from app.main import MAX_REQUEST_BYTES, app
+from app.modules.photos.domain import photo_intake
+from app.modules.seller_app.features.upload_photo import service as upload_service
 
 # Загрузка фото: POST /api/photos. Какой файл принимается, что сохраняется,
 # кому можно и что отвечает API на каждую ошибку
@@ -58,8 +59,10 @@ def _assert_api_error(response, status_code: int, code: str) -> dict:
 
 
 def _photo_files(photo_id: str) -> dict[str, bytes]:
-    directory = MEDIA_DIR / "photos" / photo_id
-    return {path.name: path.read_bytes() for path in sorted(directory.iterdir())}
+    rows = query(
+        "SELECT size, content FROM temporary_photo_files WHERE photo_id=:id", id=uuid.UUID(photo_id)
+    )
+    return {f"{row['size']}.webp": row["content"] for row in rows}
 
 
 # Что сохраняется
@@ -73,9 +76,9 @@ def test_photo_is_saved_in_three_sizes(seller: TestClient) -> None:
     photo_id = photo["id"]
     assert photo == {
         "id": photo_id,
-        "small_url": f"/media/photos/{photo_id}/small.webp",
-        "medium_url": f"/media/photos/{photo_id}/medium.webp",
-        "large_url": f"/media/photos/{photo_id}/large.webp",
+        "small_url": f"/account/media/photos/{photo_id}/small.webp",
+        "medium_url": f"/account/media/photos/{photo_id}/medium.webp",
+        "large_url": f"/account/media/photos/{photo_id}/large.webp",
         "width": 1600,
         "height": 1200,
     }
@@ -86,16 +89,32 @@ def test_photo_is_saved_in_three_sizes(seller: TestClient) -> None:
         "small.webp": (320, 240),
     }
     assert {opened(content).format for content in files.values()} == {"WEBP"}
-    # Браузер открывает копию по адресу из ответа
-    opened_photo = seller.get(photo["medium_url"])
-    assert opened_photo.status_code == 200
-    assert opened_photo.headers["content-type"] == "image/webp"
+    assert not (MEDIA_DIR / "photos" / photo_id).exists()
+    for size in ("small", "medium", "large"):
+        opened_photo = seller.get(photo[f"{size}_url"])
+        assert opened_photo.status_code == 200
+        assert opened_photo.headers["content-type"] == "image/webp"
+        assert opened_photo.content == files[f"{size}.webp"]
     # Запись в базе: чьё фото, размер большой копии, пока нигде не стоит
-    [row] = query("SELECT uploaded_by, width, height, unused_since FROM photos")
+    [row] = query("SELECT uploaded_by, width, height, unused_since, file_source FROM photos")
+    assert row["file_source"] == "temporary"
     [user] = query("SELECT id FROM users")
     assert row["uploaded_by"] == user["id"]
     assert (row["width"], row["height"]) == (1600, 1200)
     assert row["unused_since"] is not None
+
+
+def test_draft_is_inaccessible_after_sign_out(seller: TestClient) -> None:
+    photo = _upload(seller, jpeg(800, 600)).json()
+    seller.cookies.clear()
+    for size in ("small", "medium", "large"):
+        for path in (
+            photo[f"{size}_url"],
+            f"/media/photos/{photo['id']}/{size}.webp",
+            f"/media/public/photos/{photo['id']}/{size}.webp",
+        ):
+            assert seller.get(path, follow_redirects=False).status_code == 404
+            assert seller.head(path, follow_redirects=False).status_code == 404
 
 
 def test_small_photo_is_not_enlarged(seller: TestClient) -> None:
@@ -361,29 +380,45 @@ def test_daily_limit(seller: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
 # Сбои и нагрузка
 
 
-class BrokenStorage(FileStorage):
-    def save(self, key: str, content: bytes, content_type: str) -> None:
-        raise FileStorageError("хранилище не отвечает")
-
-    def delete(self, key: str) -> None:
-        raise FileStorageError("хранилище не отвечает")
-
-
-# Запись остаётся без файлов: её вместе с тем, что успело сохраниться,
-# сотрёт уборка
-def test_storage_failure_asks_to_repeat(
-    seller: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_failed_copy_rolls_back_whole_upload(
+    seller: TestClient, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(photo_intake, "get_file_storage", BrokenStorage)
-
-    response = _upload(seller, jpeg(600, 600))
+    # Настоящий сбой второй записи в тестовой БД после успешной вставки Photo.
+    query("ALTER TABLE temporary_photo_files ADD CONSTRAINT refuse_medium CHECK (size <> 'medium')")
+    try:
+        response = _upload(seller, jpeg(600, 600))
+    finally:
+        query("ALTER TABLE temporary_photo_files DROP CONSTRAINT refuse_medium")
 
     _assert_api_error(response, 503, "PHOTOS_TEMPORARILY_UNAVAILABLE")
-    # По request_id из ответа причина находится в логе
     assert response.json()["error"]["request_id"] in caplog.text
-    assert "хранилище не отвечает" in caplog.text
-    [photo] = query("SELECT unused_since FROM photos")
-    assert photo["unused_since"] is not None
+    assert "refuse_medium" not in caplog.text
+    assert "RIFF" not in caplog.text
+    assert not query("SELECT id FROM photos")
+    assert not query("SELECT photo_id FROM temporary_photo_files")
+    assert _upload(seller, jpeg(600, 600)).status_code == 201
+
+
+def test_pausing_temporary_uploads_preserves_accepted_photos(
+    seller: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = _upload(seller, jpeg(600, 600)).json()
+    files = _photo_files(original["id"])
+    monkeypatch.setattr(settings, "TEMPORARY_PHOTO_LIMIT_MIB", 0)
+    monkeypatch.setattr(upload_service, "prepare_photo", lambda *_: pytest.fail("Загрузка приостановлена"))
+    _assert_api_error(_upload(seller, jpeg(600, 600)), 503, "PHOTOS_TEMPORARILY_UNAVAILABLE")
+    assert len(query("SELECT id FROM photos")) == 1
+    assert seller.get(original["large_url"]).content == files["large.webp"]
+
+
+def test_missing_temporary_size_does_not_fall_back_to_an_old_key(seller: TestClient) -> None:
+    photo = _upload(seller, jpeg(600, 600)).json()
+    get_file_storage().save(f"photos/{photo['id']}/medium.webp", b"old", "image/webp")
+    query("DELETE FROM temporary_photo_files WHERE size='medium'")
+    assert seller.get(photo["medium_url"]).status_code == 404
+    assert seller.get(photo["small_url"]).status_code == 200
+    query("DELETE FROM temporary_photo_files")
+    assert seller.head(photo["medium_url"]).status_code == 404
 
 
 def test_busy_server_asks_to_repeat(seller: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

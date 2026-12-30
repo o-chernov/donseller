@@ -60,7 +60,7 @@ async def _page(
             {
                 "current_user": seller,
                 "edit_form": edit_form,
-                "photo_field": photo_field(edit_form.values.photo_ids, edit_form.photo_limits),
+                "photo_field": await photo_field(session, seller.id, edit_form.values.photo_ids, edit_form.photo_limits),
                 "choices": product_form_choices(),
             },
             errors or [],

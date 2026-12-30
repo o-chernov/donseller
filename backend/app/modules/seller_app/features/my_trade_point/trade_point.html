@@ -77,6 +77,18 @@
     <p class="notice notice--warning">Точка на проверке с {{ card.moderation_requested_at | display_datetime }}. Покупатели её пока не видят.{% if not page.can_add_products %} Товары можно будет добавить после одобрения.{% endif %}</p>
   {% endif %}
 
+  {% if card.photo_state == "publishing" %}
+    <p class="notice notice--warning">Одобрено, публикуем фотографии. Витрина откроется после загрузки всех снимков.</p>
+  {% elif card.photo_state == "withdrawn" %}
+    <p class="notice notice--warning">Фотография изъята. Замените её в настройках точки.</p>
+  {% endif %}
+  {% if page.can_retry_photos %}
+    <form method="post" class="notice notice--warning" action="/account/points/{{ card.id }}/photos/retry">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      Не удалось опубликовать часть фотографий. Повторим автоматически.
+      <button type="submit" class="button-link">Повторить сейчас</button>
+    </form>
+  {% endif %}
   {{ trade_point_header(card, weekdays, today) }}
   {{ storefront_panel(page.storefront, public_url, csrf_token) }}
 

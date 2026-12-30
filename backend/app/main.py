@@ -36,6 +36,9 @@ from app.modules.management_app.features.catalog_settings.pages import (
     router as catalog_settings_router,
 )
 from app.modules.management_app.features.cities.pages import router as cities_router
+from app.modules.management_app.features.configure_product_by_photo.pages import (
+    router as product_assistance_settings_router,
+)
 from app.modules.management_app.features.moderation.banner_pages import (
     router as banner_moderation_router,
 )
@@ -44,6 +47,7 @@ from app.modules.management_app.features.review_customer_phone.pages import (
     router as review_customer_phone_router,
 )
 from app.modules.management_app.features.users.pages import router as users_router
+from app.modules.management_app.features.withdraw_photo.pages import router as withdraw_photo_router
 from app.modules.seller_app.features.add_product.pages import router as add_product_router
 from app.modules.seller_app.features.create_trade_point.pages import (
     router as create_trade_point_router,
@@ -62,6 +66,11 @@ from app.modules.seller_app.features.edit_trade_point.pages import (
     router as edit_trade_point_router,
 )
 from app.modules.seller_app.features.my_trade_point.pages import router as my_trade_point_router
+from app.modules.seller_app.features.read_photo_job.api import router as read_photo_job_router
+from app.modules.seller_app.features.request_product_suggestion.api import (
+    router as request_product_suggestion_router,
+)
+from app.modules.seller_app.features.retry_photo_publication.pages import router as retry_photos_router
 from app.modules.seller_app.features.set_storefront_cover.pages import (
     router as set_storefront_cover_router,
 )
@@ -74,11 +83,19 @@ from app.modules.site.features.preview_storefront.pages import (
 )
 from app.modules.site.features.privacy.pages import router as privacy_router
 from app.modules.site.features.reveal_phone.pages import router as reveal_phone_router
+from app.modules.site.features.view_photo.pages import router as view_photo_router
 from app.modules.site.features.view_product.pages import router as view_product_router
 
 # Статика сайта (CSS, скрипты, картинки). Путь строим от этого файла, чтобы
 # не зависеть от папки, из которой запущено приложение
 SITE_STATIC_DIR = Path(__file__).parent / "modules" / "site" / "static"
+
+# Неверная локальная настройка не должна открыть копии через /static.
+if (
+    settings.FILE_STORAGE == "local" and settings.LOCAL_MEDIA_DIR is not None
+    and settings.LOCAL_MEDIA_DIR.resolve().is_relative_to(SITE_STATIC_DIR.resolve())
+):
+    raise ValueError("LOCAL_MEDIA_DIR должна находиться вне публичной статики")
 
 # Предел любого запроса. Самый большой честный — фото: до 5 МБ и заголовки
 # формы вокруг него. Без предела файл оседал бы во временной папке,
@@ -135,12 +152,14 @@ app.include_router(account_router)
 app.include_router(change_password_router)
 app.include_router(users_router)
 app.include_router(moderation_router)
+app.include_router(withdraw_photo_router)
 # Раздел «Города». Вкладка «Акции» (/account/cities/campaigns) — раньше
 # страницы города /account/cities/{city_id}: иначе «campaigns» приняли бы
 # за id города
 app.include_router(campaigns_router)
 app.include_router(cities_router)
 app.include_router(catalog_settings_router)
+app.include_router(product_assistance_settings_router)
 app.include_router(blocked_notice_router)
 # «Моя точка» продавца. /account/points/new — раньше страницы точки
 # /account/points/{trade_point_id}: иначе «new» приняли бы за id точки
@@ -159,13 +178,13 @@ app.include_router(review_customer_phone_router)
 app.include_router(privacy_router)
 # JSON API для скриптов страниц, позже — для мини-приложений
 app.include_router(upload_photo_router)
+app.include_router(request_product_suggestion_router)
+app.include_router(read_photo_job_router)
+app.include_router(retry_photos_router)
 app.mount("/static", RevalidatedStaticFiles(directory=SITE_STATIC_DIR), name="static")
 
-# Фото из папки — только при локальном хранилище. На сервере браузер берёт
-# их прямо из S3, приложение в этом не участвует
-if settings.FILE_STORAGE == "local" and settings.LOCAL_MEDIA_DIR is not None:
-    settings.LOCAL_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    app.mount(settings.MEDIA_URL, StaticFiles(directory=settings.LOCAL_MEDIA_DIR), name="media")
+# Папку и бакет не раздаём напрямую, включая ранее загруженные копии.
+app.include_router(view_photo_router)
 
 # Ошибки под /api/ — JSON одной формы
 install_api_error_handlers(app)

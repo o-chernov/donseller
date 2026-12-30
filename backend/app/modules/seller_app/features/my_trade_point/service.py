@@ -23,6 +23,7 @@ from app.modules.catalog.domain.moderation_decision import (
     find_rejection_notices,
 )
 from app.modules.catalog.domain.opening_hours import WeeklyHours
+from app.modules.catalog.domain.photo_access import retryable_photos
 from app.modules.catalog.domain.product import (
     Availability,
     PriceUnit,
@@ -49,7 +50,7 @@ from app.modules.catalog.domain.trade_point import (
     find_seller_trade_point,
     is_waiting_for_city,
 )
-from app.modules.photos.domain.photo import PhotoView, photo_view
+from app.modules.photos.domain.photo import Photo, PhotoView, photo_view
 from app.modules.seller_app.features.my_trade_point import (
     storefront as storefront_panel,
 )
@@ -141,10 +142,24 @@ def parse_filters(
     )
 
 
+class PhotoState(StrEnum):
+    PUBLISHING = "publishing"
+    WITHDRAWN = "withdrawn"
+
+
+def _photo_state(photos: list[Photo], status: ModerationStatus) -> PhotoState | None:
+    if any(photo.withdrawn_at is not None for photo in photos):
+        return PhotoState.WITHDRAWN
+    if status == ModerationStatus.APPROVED and any(photo.needs_publication for photo in photos):
+        return PhotoState.PUBLISHING
+    return None
+
+
 # Шапка точки
 @dataclass(frozen=True)
 class TradePointCard:
     id: uuid.UUID
+    photo_state: PhotoState | None
     # Нет аватарки — шаблон рисует круг с первой буквой названия
     avatar: PhotoView | None
     # По порядку, первое — главное
@@ -182,6 +197,7 @@ class TradePointCard:
 @dataclass(frozen=True)
 class ProductRow:
     id: uuid.UUID
+    photo_state: PhotoState | None
     # По порядку, первое — главное; пусто только у старых товаров
     photos: tuple[PhotoView, ...]
     name: str
@@ -243,6 +259,7 @@ class CatalogProgress:
 
 @dataclass(frozen=True)
 class TradePointPage:
+    can_retry_photos: bool
     storefront: storefront_panel.StorefrontPanel
     trade_point: TradePointCard
     can_add_products: bool
@@ -359,9 +376,11 @@ async def load_trade_point_page(
     total_products = await count_point_products(session, trade_point.id)
     awards = await find_seller_awards(session, seller_id)
     catalog_progress = None
-    if trade_point.moderation_status == ModerationStatus.APPROVED and not is_waiting_for_city(
-        trade_point
-    ):
+    point_photos = [link.photo for link in trade_point.photo_links]
+    if trade_point.avatar is not None:
+        point_photos.append(trade_point.avatar)
+    point_state = _photo_state(point_photos, trade_point.moderation_status)
+    if point_state is None and can_add_products(trade_point):
         catalog_progress = await _catalog_progress(session, trade_point, awards)
     rejected_products_count = (
         await count_point_products(session, trade_point.id, ModerationStatus.REJECTED)
@@ -370,13 +389,20 @@ async def load_trade_point_page(
     )
 
     return TradePointPage(
+        can_retry_photos=bool(await session.scalar(select(retryable_photos(trade_point.id, seller_id, now).exists()))),
         storefront=await storefront_panel.load_storefront_panel(
             session, trade_point, now, storefront_panel.PHONE_REVEAL_SUMMARY
         ),
         trade_point=TradePointCard(
             id=trade_point.id,
-            avatar=photo_view(trade_point.avatar) if trade_point.avatar is not None else None,
-            photos=tuple(photo_view(link.photo) for link in trade_point.photo_links),
+            photo_state=point_state,
+            avatar=(
+                photo_view(trade_point.avatar)
+                if trade_point.avatar is not None and trade_point.avatar.withdrawn_at is None else None
+            ),
+            photos=tuple(
+                photo_view(link.photo) for link in trade_point.photo_links if link.photo.withdrawn_at is None
+            ),
             name=trade_point.name,
             slug=trade_point.slug,
             category_names=tuple(category.name for category in trade_point.categories),
@@ -404,7 +430,10 @@ async def load_trade_point_page(
         products=tuple(
             ProductRow(
                 id=product.id,
-                photos=tuple(photo_view(link.photo) for link in product.photo_links),
+                photo_state=_photo_state([link.photo for link in product.photo_links], product.moderation_status),
+                photos=tuple(
+                    photo_view(link.photo) for link in product.photo_links if link.photo.withdrawn_at is None
+                ),
                 name=product.name,
                 category_name=category_names.get(product.category_id, ""),
                 brand=product.brand,

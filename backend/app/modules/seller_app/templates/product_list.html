@@ -160,7 +160,11 @@
         <p class="product-row__description">{{ product.description | truncate(300, end="…") }}</p>
       {% endif %}
       <p class="product-row__updated">Изменён {{ product.updated_at | display_date }}</p>
-      {% if product.moderation_status == "rejected" %}
+      {% if product.photo_state == "withdrawn" %}
+        <p class="product-row__note">Фотография изъята. Замените её в карточке товара.</p>
+      {% elif product.photo_state == "publishing" %}
+        <p class="product-row__note">Одобрено, публикуем фотографии.</p>
+      {% elif product.moderation_status == "rejected" %}
         {{ product_rejection(product, product_path) }}
       {% elif product.moderation_status == "pending" and page.trade_point.is_waiting_for_city %}
         <p class="product-row__note">Проверим, когда подключим город.</p>

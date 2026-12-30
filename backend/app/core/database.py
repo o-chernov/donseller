@@ -2,6 +2,7 @@ import enum
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import DateTime, Enum, MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -21,7 +22,7 @@ class Base(DeclarativeBase):
             "pk": "pk_%(table_name)s",
         }
     )
-    type_annotation_map = {
+    type_annotation_map: ClassVar[dict] = {
         datetime: DateTime(timezone=True),
         enum.Enum: Enum(
             enum.Enum,
@@ -32,7 +33,7 @@ class Base(DeclarativeBase):
                 member.value for member in members],
         ),
     }
-    __mapper_args__ = {"eager_defaults": True}
+    __mapper_args__: ClassVar[dict[str, bool]] = {"eager_defaults": True}
 
 
 # Небольшой пул: не больше 10 подключений (5 постоянных + 5 временных),
@@ -40,6 +41,8 @@ class Base(DeclarativeBase):
 # перед выдачей: база перезапускается при еженедельном обновлении.
 engine = create_async_engine(
     settings.SQLALCHEMY_DATABASE_URL,
+    # В параметрах запроса могут быть закрытые материалы, в том числе байты записи.
+    hide_parameters=True,
     pool_pre_ping=True,
     pool_size=5,
     max_overflow=5,
@@ -60,7 +63,9 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 # и движок свой, без пула (NullPool), и закрывается в конце запуска
 @asynccontextmanager
 async def worker_session() -> AsyncGenerator[AsyncSession]:
-    worker_engine = create_async_engine(settings.SQLALCHEMY_DATABASE_URL, poolclass=NullPool)
+    worker_engine = create_async_engine(
+        settings.SQLALCHEMY_DATABASE_URL, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with async_sessionmaker(worker_engine, expire_on_commit=False)() as session:
             yield session

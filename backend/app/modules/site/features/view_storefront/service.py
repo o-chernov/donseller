@@ -164,7 +164,7 @@ async def _load_products(
     return StorefrontProducts(
         categories=tuple(CategoryOption(id_, name) for id_, name in categories),
         filters=filters,
-        items=tuple(product_tile(product, photo_view(photo)) for product, photo in rows[:shown]),
+        items=tuple(product_tile(product, photo_view(photo, public=True)) for product, photo in rows[:shown]),
         has_more=len(rows) > shown,
     )
 
@@ -183,7 +183,7 @@ async def _load_visible_banner(
     target = banner_target(banner)
     if target is None:
         return None
-    return VisibleBanner(banner.title, photo_view(banner.photo), banner.ends_at, target)
+    return VisibleBanner(banner.title, photo_view(banner.photo, public=True), banner.ends_at, target)
 
 
 async def load_storefront(
@@ -197,7 +197,7 @@ async def load_storefront(
     Обложка по умолчанию берётся из галереи. Скрытие обложки сохраняет галерею.
     """
     point = await find_public_trade_point(session, raw_slug, with_details=True)
-    details = storefront_details(point)
+    details = storefront_details(point, public_photos=True)
     return StorefrontData(
         point=await load_public_identity(session, point, now),
         details=details,

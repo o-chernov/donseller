@@ -1,0 +1,40 @@
+{# Только проверенные коды. Обычные кнопки решения доступны при любом исходе. #}
+{% set result = panel.results.get(item.id) %}
+<div class="opinion-summary">
+  {% if result and result.state == "ready" %}
+    <strong>Второе мнение · {{ panel.selected.label }}</strong>
+    {% if result.recommendation == "risk" %}
+      <p>Есть замечания. Проверьте указанные места.</p>
+      {% set fields = {"name":"Название", "brand":"Бренд", "origin":"Страна-изготовитель", "description":"Описание"} %}
+      {% for signal in result.signals %}
+        <p data-reason="{{ signal.reason }}">
+          {% if signal.target == "photo" %}Фото №{{ signal.index }}{% else %}{{ fields[signal.target] }}{% endif %} —
+          {% if signal.reason == "personal_data" %}возможны личные данные{% else %}{{ rejection_reason_name(signal.reason) }}{% endif %}
+          <code class="form-field__hint">{{ signal.reason }}</code>
+        </p>
+      {% endfor %}
+    {% elif result.recommendation == "clear" %}
+      <p>ИИ не нашёл нарушений. Проверьте товар перед решением.</p>
+    {% else %}
+      <p>ИИ не смог дать уверенную оценку. Проверьте товар вручную.</p>
+    {% endif %}
+  {% elif result and result.state in ("pending", "loading", "running") %}
+    <p role="status">Готовим второе мнение. Можно принять решение сейчас.</p>
+    <a class="button-link" href="{{ queue_path }}?shown={{ shown }}#item-{{ number }}">Обновить результат</a>
+  {% elif result %}
+    <p>Актуального второго мнения нет. Проверьте товар вручную. Повторного запроса для этой версии не будет.</p>
+  {% elif not item.photos or item.photos | rejectattr("view") | list or item.photos | selectattr("review_requested_at") | list %}
+    <p>Для второго мнения нужны все фотографии без открытых отметок.</p>
+  {% elif not panel.selected.ready %}
+    <p>Второе мнение временно недоступно.</p>
+  {% elif panel.usage.started + panel.usage.reserved >= panel.limit %}
+    <p>Лимит второго мнения исчерпан. Проверьте товар вручную.</p>
+  {% else %}
+    <form method="post" action="{{ queue_path }}/{{ item.id }}/opinion#item-{{ number }}">
+      {{ decision_fields(item, number, shown, csrf_token) }}
+      <input type="hidden" name="version" value="{{ panel.version }}">
+      <button class="button button--secondary button--small" type="submit">Получить второе мнение</button>
+      <p class="form-field__hint">{{ panel.selected.provider.label }} · {{ panel.selected.label }} · Текст и все фото товара</p>
+    </form>
+  {% endif %}
+</div>

@@ -61,6 +61,7 @@ from app.modules.catalog.domain.opening_hours import (
 from app.modules.catalog.domain.photo_set import (
     PhotoLimits,
     arrange_photo_links,
+    editable_photo_ids,
     moderated_photo_ids,
     parse_avatar_photo_id,
     parse_photo_ids,
@@ -429,8 +430,11 @@ def parse_trade_point_input(raw: TradePointInput, photo_limits: PhotoLimits) -> 
 # (with_details=True)
 def trade_point_input_from(trade_point: TradePoint) -> TradePointInput:
     return TradePointInput(
-        avatar_photo_id=str(trade_point.avatar_photo_id or ""),
-        photo_ids=tuple(str(photo_id) for photo_id in photo_order(trade_point.photo_links)),
+        avatar_photo_id=(
+            str(trade_point.avatar.id)
+            if trade_point.avatar is not None and trade_point.avatar.withdrawn_at is None else ""
+        ),
+        photo_ids=editable_photo_ids(trade_point.photo_links),
         name=trade_point.name,
         slug=trade_point.slug,
         goods_condition=trade_point.goods_condition,

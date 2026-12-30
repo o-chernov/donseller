@@ -3,15 +3,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select, text
-from sqlalchemy.dialects import postgresql
-
-from app import worker
-from app.core.database import Base, worker_session
-from app.core.file_storage import FileStorage, FileStorageError
-from app.modules.photos.domain.photo import Photo, find_own_photos
-from app.modules.photos.features.delete_unused_photos import service as cleanup
 from conftest import (
     MEDIA_DIR,
     add_product,
@@ -27,6 +18,17 @@ from conftest import (
     seller_with_approved_trade_point,
     signed_in_user_id,
 )
+from fastapi.testclient import TestClient
+from photo_files import jpeg
+from sqlalchemy import select, text
+from sqlalchemy.dialects import postgresql
+
+from app import worker
+from app.core.database import Base, worker_session
+from app.core.file_storage import FileStorage, FileStorageError
+from app.modules.photos.domain.photo import Photo, find_own_photos
+from app.modules.photos.domain.temporary_photo_file import TemporaryPhotoFile
+from app.modules.photos.features.delete_unused_photos import service as cleanup
 
 # Уборка фото: используемое не трогает, брошенное стирает через 14 дней,
 # сбой хранилища ничего не портит
@@ -77,7 +79,38 @@ def test_every_reference_to_photos_is_known_to_cleanup() -> None:
         if any(key.references(Photo.__table__) for key in column.foreign_keys)
     }
 
+    # Копии принадлежат самому фото. Считать их размещениями нельзя,
+    # иначе ни одна брошенная загрузка не попадёт под уборку.
+    references.remove(TemporaryPhotoFile.__table__.c.photo_id)
     assert references == {usage.property.columns[0] for usage in worker.PHOTO_USAGES}
+
+
+def test_cleanup_removes_only_unused_temporary_copies(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point = seller_with_approved_trade_point(client)
+    headers = {"X-CSRF-Token": csrf_token_from(client, "/account")}
+
+    def upload() -> str:
+        response = client.post(
+            "/api/photos", files={"file": ("sample.jpg", jpeg(600, 600), "image/jpeg")}, headers=headers,
+        )
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    pending, abandoned = upload(), upload()
+    assert add_product(client, point, photo_ids=[pending]).status_code == 303
+    # Открытый вопрос по файлу сам по себе не является размещением.
+    query("UPDATE photos SET review_requested_at=now() WHERE id=:id", id=uuid.UUID(abandoned))
+    _set_unused_since(pending, NOW - 2 * TWO_WEEKS)
+    _set_unused_since(abandoned, NOW - timedelta(hours=23))
+    monkeypatch.setattr(cleanup, "get_file_storage", lambda: pytest.fail("Удаление временных копий из БД"))
+    assert _clean_up() == 0
+    assert _clean_up(NOW + timedelta(hours=2)) == 1
+    assert abandoned not in _unused_since()
+    remaining = query("SELECT photo_id, size FROM temporary_photo_files")
+    assert {str(row["photo_id"]) for row in remaining} == {pending}
+    assert {row["size"] for row in remaining} == {"small", "medium", "large"}
 
 
 def test_used_photos_are_kept_forever(client: TestClient) -> None:
@@ -152,6 +185,9 @@ def test_photos_of_deleted_account_are_deleted(client: TestClient) -> None:
 
 
 class BrokenStorage(FileStorage):
+    def read(self, key: str, max_bytes: int) -> bytes:
+        raise AssertionError("Чтение не ожидалось")
+
     def save(self, key: str, content: bytes, content_type: str) -> None:
         raise FileStorageError("хранилище не отвечает")
 

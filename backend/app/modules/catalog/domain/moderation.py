@@ -151,7 +151,7 @@ def _texts(content: ModeratedContent) -> ModeratedContent:
     }
 
 
-def _photo_ids(content: ModeratedContent) -> frozenset[str]:
+def checked_photo_ids(content: ModeratedContent) -> frozenset[str]:
     avatar_id = content.get(AVATAR_CONTENT_KEY)
     return frozenset([*(content.get(PHOTOS_CONTENT_KEY) or ()), *([avatar_id] if avatar_id else ())])
 
@@ -160,7 +160,7 @@ def _photo_ids(content: ModeratedContent) -> frozenset[str]:
 # смотреть. По этой функции правка решает, нужна ли проверка, «Проверка»
 # ставит метку «Новое», а ИИ потом выберет, что отправить на разбор
 def find_new_photo_ids(before: ModeratedContent, after: ModeratedContent) -> frozenset[str]:
-    return _photo_ids(after) - _photo_ids(before)
+    return checked_photo_ids(after) - checked_photo_ids(before)
 
 
 # Нужна ли проверка после правки. before и after — проверяемое до и после неё.

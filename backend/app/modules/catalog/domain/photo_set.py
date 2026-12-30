@@ -113,6 +113,11 @@ def photo_order(links: Sequence[PhotoLink]) -> list[uuid.UUID]:
     return [link.photo_id for link in links]
 
 
+def editable_photo_ids(links: Sequence[PhotoLink]) -> tuple[str, ...]:
+    """Изъятый снимок остаётся в составе решения до правки, но не в форме."""
+    return tuple(str(link.photo_id) for link in links if link.photo.withdrawn_at is None)
+
+
 # Фото для проверки модератором: какие они, а не как стоят. Перестановку
 # проверять незачем, поэтому порядок в сравнении не участвует
 def moderated_photo_ids(links: Sequence[PhotoLink]) -> list[str]:

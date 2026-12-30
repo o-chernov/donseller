@@ -1,9 +1,9 @@
 import pytest
+from conftest import find_input, has_post_form, parse_page, query, register, sign_in_as
 from fastapi.testclient import TestClient
 
 from app.modules.auth.domain.user import UserRole
 from app.modules.site.features.account.pages import ACCOUNT_MENU_BY_ROLE
-from conftest import find_input, has_post_form, parse_page, query, register, sign_in_as
 
 # Страницы сайта: ссылки, поля форм, закрытый кабинет, статика
 
@@ -250,7 +250,9 @@ def test_privacy_page_shows_policy_edition(client: TestClient) -> None:
     response = client.get("/privacy")
 
     assert response.status_code == 200
-    assert "Редакция от 14.12.2026" in response.text
+    assert "Редакция от 26.12.2026" in response.text
+    assert "не отзывает сохранённую прямую ссылку" in response.text
+    assert "Загруженное фото доступно продавцу" in response.text
     assert "[" not in response.text
 
 
@@ -292,4 +294,4 @@ def test_privacy_page_is_not_indexed_and_names_seller_data(client: TestClient) -
     # Фото: что это за данные, где лежат, сколько хранится убранное
     assert "фото точки и товаров, аватарка точки" in response.text
     assert "хранение фото (сервис Yandex Object Storage)" in response.text
-    assert "уничтожаются в течение 30 дней" in response.text
+    assert "уничтожается в течение 30 дней" in response.text

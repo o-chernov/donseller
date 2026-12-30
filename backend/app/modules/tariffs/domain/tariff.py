@@ -4,14 +4,14 @@ from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# Тарифы продавца и что они дают. Платных тарифов пока нет — у всех
-# бесплатный. Когда появится оплата, меняется только этот модуль: новый тариф —
-# строка в TARIFF_LIMITS, а find_seller_tariff начнёт читать подписку продавца.
-# Сценарии, которые сверяются с пределами, от этого не меняются
+# Ключ тарифа и пределы каталога. Условия отдельных функций принадлежат
+# их модулям. Источник назначения тарифа меняется в find_seller_tariff.
 
 
 class Tariff(StrEnum):
     FREE = "free"
+    # Ключ для настройки возможностей и проверок. Выдача Pro пока не подключена.
+    PRO = "pro"
 
 
 # Пределы тарифа. Новый предел (например, число товаров) — новое поле
@@ -26,6 +26,9 @@ class TariffLimits:
 
 TARIFF_LIMITS: dict[Tariff, TariffLimits] = {
     Tariff.FREE: TariffLimits(
+        max_trade_points=1, max_product_photos=5, max_trade_point_photos=5
+    ),
+    Tariff.PRO: TariffLimits(
         max_trade_points=1, max_product_photos=5, max_trade_point_photos=5
     ),
 }

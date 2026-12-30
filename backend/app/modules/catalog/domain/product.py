@@ -41,6 +41,7 @@ from app.modules.catalog.domain.moderation import (
 from app.modules.catalog.domain.photo_set import (
     PhotoLimits,
     arrange_photo_links,
+    editable_photo_ids,
     moderated_photo_ids,
     parse_photo_ids,
     photo_order,
@@ -234,6 +235,18 @@ def _optional_text(value: str, max_length: int, error: AppError, errors: list[Ap
     return text
 
 
+def parse_product_name(raw: str) -> str | None:
+    """Общая проверка названия для ручной формы и предложения помощника."""
+    name = clean_single_line(raw)
+    return name if NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH else None
+
+
+def parse_product_description(raw: str) -> str | None:
+    """Проверить описание после очистки, сохранив переносы строк."""
+    text = clean_multiline(raw)
+    return text if DESCRIPTION_MIN_LENGTH <= len(text) <= DESCRIPTION_MAX_LENGTH else None
+
+
 # Проверка формы товара: все ошибки сразу. Категория и фото здесь проверяются
 # только как формат id и число — есть ли они, проверяет сервис
 # (ensure_category_exists, find_photos_to_place). photo_limits — сколько фото
@@ -243,8 +256,8 @@ def parse_product_input(raw: ProductInput, photo_limits: PhotoLimits) -> Product
 
     photo_ids = parse_photo_ids(raw.photo_ids, photo_limits, errors)
 
-    name = clean_single_line(raw.name)
-    if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
+    name = parse_product_name(raw.name)
+    if name is None:
         errors.append(ProductNameInvalid(min_length=NAME_MIN_LENGTH, max_length=NAME_MAX_LENGTH))
 
     condition: ItemCondition | None = None
@@ -281,8 +294,8 @@ def parse_product_input(raw: ProductInput, photo_limits: PhotoLimits) -> Product
     origin = _optional_text(
         clean_single_line(raw.origin), ORIGIN_MAX_LENGTH, OriginTooLong(max_length=ORIGIN_MAX_LENGTH), errors
     )
-    description = clean_multiline(raw.description)
-    if not DESCRIPTION_MIN_LENGTH <= len(description) <= DESCRIPTION_MAX_LENGTH:
+    description = parse_product_description(raw.description)
+    if description is None:
         errors.append(
             ProductDescriptionInvalid(
                 min_length=DESCRIPTION_MIN_LENGTH, max_length=DESCRIPTION_MAX_LENGTH
@@ -291,6 +304,8 @@ def parse_product_input(raw: ProductInput, photo_limits: PhotoLimits) -> Product
 
     if (
         errors
+        or name is None
+        or description is None
         or condition is None
         or category_id is None
         or price is None
@@ -317,7 +332,7 @@ def parse_product_input(raw: ProductInput, photo_limits: PhotoLimits) -> Product
 # (with_photos=True)
 def product_input_from(product: Product) -> ProductInput:
     return ProductInput(
-        photo_ids=tuple(str(photo_id) for photo_id in photo_order(product.photo_links)),
+        photo_ids=editable_photo_ids(product.photo_links),
         name=product.name,
         condition=product.condition,
         category_id=str(product.category_id),

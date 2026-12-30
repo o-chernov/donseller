@@ -48,7 +48,7 @@ async def _page(
             "banner": banner,
             "values": raw,
             "title_limit": BANNER_TITLE_LIMIT,
-            "photos": photo_field([raw.photo_id], PhotoLimits(1, 1)),
+            "photos": await photo_field(session, seller.id, [raw.photo_id], PhotoLimits(1, 1)),
         },
         errors or [],
     )

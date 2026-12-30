@@ -3,6 +3,13 @@
 import uuid
 
 from app.core.settings import settings
+from app.modules.catalog.domain.opinion_settings import ReviewModels
+from app.modules.catalog.features.review_product.compatible_reviewer import review_models
+
+
+def available_review_models() -> ReviewModels:
+    """Готовность проверяем локально. Страница очереди не обращается к модели."""
+    return review_models()
 
 
 def storefront_url(slug: str, *, product_id: uuid.UUID | None = None) -> str:

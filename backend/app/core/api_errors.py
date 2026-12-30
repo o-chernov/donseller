@@ -45,7 +45,11 @@ def _error_response(
     if status_code >= 500:
         logger.error("Ошибка API %s, request_id %s", code, request_id, exc_info=cause)
     error = {"code": code, "params": jsonable_encoder(params or {}), "request_id": request_id}
-    return JSONResponse({"error": error}, status_code=status_code, headers=headers)
+    # Даже 404 может означать временную недоступность чужого или истёкшего задания.
+    return JSONResponse(
+        {"error": error}, status_code=status_code,
+        headers={"Cache-Control": "private, no-store", **(headers or {})},
+    )
 
 
 # Ответ API на ошибку приложения: код, статус и параметры — из её класса.

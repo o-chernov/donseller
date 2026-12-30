@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import (
     add_product,
+    approved_content,
     category_id,
     csrf_token_from,
     find_input,
@@ -30,6 +31,7 @@ from sqlalchemy import event
 
 from app import worker
 from app.core.database import engine, worker_session
+from app.core.file_storage import get_file_storage
 from app.core.local_time import DISPLAY_TIMEZONE
 from app.core.rate_limit import InMemoryRateLimiter
 from app.modules.catalog.domain.errors import (
@@ -263,31 +265,47 @@ def test_banner_is_moderated_separately_and_loses_deleted_target(client: TestCli
         "last_day": today,
         "target": "product:" + product,
     }
+    key = f"photos/{values['photo_ids']}/small.webp"
+    get_file_storage().save(key, b"banner", "image/webp")
+    public = f"/media/public/{key}"
+    private = f"/account/media/{key}"
     assert _post(client, path, **values).status_code == 303
+    assert client.get(public).status_code == 404
     assert values["title"] not in client.get(shop).text
     assert "Больше фото — в тарифе Pro" not in client.get(path).text
     log_out(client)
     sign_in_as(client, "admin", "review@example.com")
     queue = client.get("/account/moderation/banners")
     assert values["title"] in queue.text
+    assert client.get(private).content == b"banner"
     version = find_input(parse_page(queue.text), "requested_at")["value"]
     banner = query("SELECT id FROM storefront_banners")[0]["id"]
     approve = f"/account/moderation/banners/{banner}/approve"
     assert _post(client, approve, requested_at=version).status_code == 303
     assert _post(client, approve, requested_at=version).status_code == 303
-    assert len(query("SELECT id FROM moderation_decisions WHERE item_id=:id", id=banner)) == 1
+    content = approved_content("storefront_banner", banner, version)
+    assert content["photos"] == [values["photo_ids"]]
+    assert client.get(private).status_code == 404
+    assert client.get(public).content == b"banner"
+    query("UPDATE storefront_banners SET starts_at=starts_at-interval '2 days', ends_at=ends_at-interval '2 days'")
+    assert client.get(public).status_code == 404
+    query("UPDATE storefront_banners SET starts_at=starts_at+interval '2 days', ends_at=ends_at+interval '2 days'")
     assert values["title"] in client.get(shop).text
     query("UPDATE products SET availability='out_of_stock'")
+    assert client.get(public).status_code == 404
     assert values["title"] not in client.get(shop).text
     query("UPDATE products SET availability='in_stock'")
     assert values["title"] in client.get(shop).text
     log_out(client)
     log_in(client)
     assert _post(client, path + "/visibility", enabled="0").status_code == 303
+    assert client.get(public).status_code == 404
     assert values["title"] not in client.get(shop).text
     assert _post(client, path + "/visibility", enabled="1").status_code == 303
+    assert client.get(public).content == b"banner"
     assert values["title"] in client.get(shop).text
     assert _post(client, path, **{**values, "title": "Другая афиша"}).status_code == 303
+    assert client.get(public).status_code == 404
     assert "store-promo" not in client.get(shop).text
     assert client.get(f"{shop}/products/{product}").status_code == 200
     query("DELETE FROM products")
@@ -708,7 +726,7 @@ def test_current_slug_drives_sign_and_canonical_links(
         assert f'rel="canonical" href="{canonical}"' in text
         assert f'data-share-url="{canonical}"' in text
         image = next(meta for meta in parse_page(text).metas if meta.get("property") == "og:image")
-        assert image["content"].startswith(storefront_url(current).removesuffix(current) + "media/")
+        assert image["content"].startswith(storefront_url(current).removesuffix(current) + "media/public/")
         assert "noindex" in text
 
 

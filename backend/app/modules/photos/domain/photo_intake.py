@@ -1,13 +1,11 @@
-import asyncio
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid6 import uuid7
 
-from app.core.file_storage import FileStorageError, get_file_storage
 from app.core.images import (
     ImageCopy,
     ImageUnreadable,
@@ -18,15 +16,13 @@ from app.core.images import (
 from app.modules.photos.domain.errors import (
     PhotoFileTooLarge,
     PhotoFileUnreadable,
-    PhotosTemporarilyUnavailable,
     PhotoTooSmall,
 )
-from app.modules.photos.domain.photo import PHOTO_MAX_SIDES, Photo, PhotoSize, photo_file_key
+from app.modules.photos.domain.photo import PHOTO_MAX_SIDES, Photo, PhotoFileSource, PhotoSize
+from app.modules.photos.domain.temporary_photo_file import TemporaryPhotoFile, require_temporary_space
 
 # Приём нового фото: какой файл подходит, какие копии сделать, где сохранить.
-# Порядок для вызывающего: prepare_photo → add_photo и commit → save_photo_files.
-# Строка в базе появляется раньше файлов: у каждого файла есть запись, и если
-# запись в хранилище оборвётся, уборка сотрёт то, что успело сохраниться
+# Обработка до транзакции. Метаданные и копии сохраняются одной транзакцией.
 
 # Наша страница присылает JPEG до 1600 точек по большей стороне — это около
 # 0,5 МБ и 2,6 мегапикселя. Пределы — с запасом для других клиентов
@@ -40,13 +36,10 @@ MAX_SCANS = 50
 # Короткая сторона большой копии: меньше — товар не разглядеть
 MIN_SHORT_SIDE = 400
 
-PHOTO_CONTENT_TYPE = "image/webp"
-
-
 # Готовые копии нового фото
 @dataclass(frozen=True)
 class PreparedPhoto:
-    copies: Mapping[PhotoSize, ImageCopy]
+    copies: Mapping[PhotoSize, ImageCopy] = field(repr=False)
 
 
 def photo_file_too_large() -> PhotoFileTooLarge:
@@ -76,33 +69,26 @@ async def prepare_photo(content: bytes) -> PreparedPhoto:
     return PreparedPhoto(copies=dict(zip(sizes, copies, strict=True)))
 
 
-# Запись о новом фото. Пока оно ни к чему не прикреплено. Коммитит вызвавший
-# сервис — до записи файлов
-def add_photo(
-    session: AsyncSession, user_id: uuid.UUID, prepared: PreparedPhoto, now: datetime
+async def add_photo(
+    session: AsyncSession, user_id: uuid.UUID, prepared: PreparedPhoto, now: datetime,
+    *, temporary_limit: int,
 ) -> Photo:
+    """Записать весь комплект. Коммитит сервис после добавления последней копии."""
+    incoming = sum(len(prepared.copies[size].content) for size in PhotoSize)
+    await require_temporary_space(session, incoming, temporary_limit)
     large_copy = prepared.copies[PhotoSize.LARGE]
     photo = Photo(
         id=uuid7(),
         uploaded_by=user_id,
         width=large_copy.width,
         height=large_copy.height,
+        file_source=PhotoFileSource.TEMPORARY,
         unused_since=now,
     )
     session.add(photo)
+    await session.flush()
+    session.add_all(
+        TemporaryPhotoFile(photo_id=photo.id, size=size, content=prepared.copies[size].content)
+        for size in PhotoSize
+    )
     return photo
-
-
-# Записать копии в хранилище. Файлы идут по одному в одном потоке:
-# загрузки не займут весь пул потоков, он нужен и входу на сайт
-async def save_photo_files(photo_id: uuid.UUID, prepared: PreparedPhoto) -> None:
-    try:
-        await asyncio.to_thread(_save_files, photo_id, prepared)
-    except FileStorageError as error:
-        raise PhotosTemporarilyUnavailable() from error
-
-
-def _save_files(photo_id: uuid.UUID, prepared: PreparedPhoto) -> None:
-    storage = get_file_storage()
-    for size, copy in prepared.copies.items():
-        storage.save(photo_file_key(photo_id, size), copy.content, PHOTO_CONTENT_TYPE)

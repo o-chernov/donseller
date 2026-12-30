@@ -14,7 +14,7 @@
     {% if preview.hidden_products %}
       <details><summary>Скрытые товары на этом экране</summary>
         <ul>{% for product in preview.hidden_products %}
-          <li>{{ product.name }} · {% if product.is_hidden %}Скрыт вами{% elif not product.has_photo %}Нет фото{% elif product.status == "rejected" %}Отклонён{% else %}На проверке{% endif %}</li>
+          <li>{{ product.name }} · {% if product.is_hidden %}Скрыт вами{% elif not product.has_photo %}Нет фото{% elif product.status == "rejected" %}Отклонён{% elif product.status == "approved" %}Фото недоступны для публикации. Подробности в кабинете{% else %}На проверке{% endif %}</li>
         {% endfor %}</ul>
       </details>
     {% endif %}

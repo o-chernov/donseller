@@ -31,6 +31,8 @@ class BannerHiddenReason(StrEnum):
     POINT_UNAVAILABLE = "point_unavailable"
     DISABLED = "disabled"
     NOT_APPROVED = "not_approved"
+    PUBLISHING = "publishing"
+    WITHDRAWN = "withdrawn"
     NOT_STARTED = "not_started"
     EXPIRED = "expired"
     MISSING_TARGET = "missing_target"

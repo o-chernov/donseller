@@ -49,9 +49,9 @@ async def _page(
             "current_user": seller,
             "state": await find_opening_state(session, seller.id),
             "values": values,
-            "avatar_field": avatar_field(values.avatar_photo_id),
-            "photo_field": photo_field(
-                values.photo_ids, await find_form_photo_limits(session, seller.id)
+            "avatar_field": await avatar_field(session, seller.id, values.avatar_photo_id),
+            "photo_field": await photo_field(
+                session, seller.id, values.photo_ids, await find_form_photo_limits(session, seller.id)
             ),
             "cities": await list_form_cities(session),
             "categories": await list_form_categories(session),

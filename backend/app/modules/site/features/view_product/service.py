@@ -63,7 +63,7 @@ async def load_product_page(
     if row is None:
         raise ProductNotFound()
     product, category = row
-    photos = tuple(photo_view(link.photo) for link in product.photo_links)
+    photos = tuple(photo_view(link.photo, public=True) for link in product.photo_links)
     if not photos:
         raise ProductNotFound()
     return ProductPage(

@@ -22,6 +22,12 @@ WORKDIR /app
 COPY backend/requirements.txt ./
 RUN pip install -r requirements.txt
 
+# У сайта и воркера один образ. В обычной сборке облачные клиенты не нужны.
+# Тестовые и разрешённые для ИИ сборки подключают их без передачи ключа в образ.
+ARG WITH_PRODUCT_AI=0
+COPY backend/requirements-description.txt ./
+RUN if [ "$WITH_PRODUCT_AI" = "1" ]; then pip install -r requirements.txt -r requirements-description.txt; fi
+
 # Непривилегированный пользователь с фиксированным uid/gid 10001.
 # Этот же uid должен быть владельцем папки data/, если она понадобится
 RUN groupadd --gid 10001 app \

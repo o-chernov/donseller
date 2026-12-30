@@ -14,18 +14,23 @@ from app.core.show_more import normalize_shown
 from app.core.templating import render_form_page
 from app.modules.auth.dependencies import AdminDep
 from app.modules.auth.domain.user import User
+from app.modules.catalog.dependencies import available_review_models
 from app.modules.catalog.domain.moderation import (
     REJECTION_COMMENT_MAX_LENGTH,
     REJECTION_REASONS,
     ModeratedItemKind,
 )
+from app.modules.management_app.features.moderation.opinions import ask_for_opinion, save_opinion_settings
 from app.modules.management_app.features.moderation.service import (
     QUEUE_PORTION_SIZE,
     approve_product,
     approve_trade_point,
+    dismiss_photo_risk,
     load_banner_queue,
+    load_late_reviews,
     load_product_queue,
     load_trade_point_queue,
+    parse_requested_at,
     reject_product,
     reject_trade_point,
 )
@@ -57,10 +62,12 @@ async def _queue_page(
 ) -> Response:
     loaders = {
         ModeratedItemKind.TRADE_POINT: load_trade_point_queue,
-        ModeratedItemKind.PRODUCT: load_product_queue,
         ModeratedItemKind.STOREFRONT_BANNER: load_banner_queue,
     }
-    queue = await loaders[tab](session, shown)
+    if tab == ModeratedItemKind.PRODUCT:
+        queue = await load_product_queue(session, shown, available_review_models())
+    else:
+        queue = await loaders[tab](session, shown)
     response = render_form_page(
         request,
         TEMPLATE,
@@ -68,6 +75,7 @@ async def _queue_page(
             "current_user": admin,
             "tab": tab,
             "queue": queue,
+            "late_reviews": await load_late_reviews(session, shown),
             "queue_path": QUEUE_PATHS[tab],
             "shown": shown,
             "portion_size": QUEUE_PORTION_SIZE,
@@ -136,6 +144,8 @@ async def _decide(
     csrf_token: str,
     notice: str,
     decide: Callable[[], Awaitable[None]],
+    *,
+    background: bool = False,
 ) -> Response:
     shown = normalize_shown(raw_shown, QUEUE_PORTION_SIZE)
     if not is_csrf_valid(request, csrf_token):
@@ -146,15 +156,81 @@ async def _decide(
         return await _queue_page(request, session, admin, tab, shown, errors=failure.errors)
     except AppError as error:
         return await _queue_page(request, session, admin, tab, shown, errors=[error])
+    if background:
+        response = await _queue_page(request, session, admin, tab, shown, notice)
+        response.status_code = 202
+        return response
     row_number = _row_number(raw_row)
     fragment = f"#item-{row_number}" if row_number else ""
     query = urlencode({"shown": shown, "notice": notice})
     return RedirectResponse(f"{QUEUE_PATHS[tab]}?{query}{fragment}", status_code=303)
 
 
+@router.post("/account/moderation/products/opinion-settings", response_class=HTMLResponse)
+async def configure_opinions(
+    request: Request,
+    session: SessionDep,
+    admin: AdminDep,
+    version: Annotated[str, Form()] = "",
+    enabled: Annotated[str, Form()] = "",
+    provider: Annotated[str, Form()] = "",
+    model: Annotated[str, Form()] = "",
+    daily_limit: Annotated[str, Form()] = "",
+    shown: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+) -> Response:
+    return await _decide(
+        request, session, admin, ModeratedItemKind.PRODUCT, shown, "", csrf_token, "opinion_settings_saved",
+        lambda: save_opinion_settings(
+            session, available_review_models(), version=version, enabled=enabled,
+            provider=provider, model=model, daily_limit=daily_limit,
+        ),
+    )
+
+
+@router.post("/account/moderation/products/{product_id}/opinion", response_class=HTMLResponse, status_code=202)
+async def request_product_opinion(
+    request: Request,
+    session: SessionDep,
+    admin: AdminDep,
+    product_id: str,
+    requested_at: Annotated[str, Form()] = "",
+    version: Annotated[str, Form()] = "",
+    shown: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+) -> Response:
+    return await _decide(
+        request, session, admin, ModeratedItemKind.PRODUCT, shown, "", csrf_token, "opinion_requested",
+        lambda: ask_for_opinion(
+            session, parse_uuid(product_id), parse_requested_at(requested_at), version, available_review_models(),
+        ),
+        background=True,
+    )
+
+
 # Одобрить и отклонить. Id из адреса разбираем сами: кривой id — «не найдено»,
 # а не JSON 422 с введённым значением. requested_at — время отправки записи
 # на проверку, каким его видел админ: решение применится только к этой версии
+
+
+@router.post("/account/moderation/photos/{photo_id}/dismiss-risk", response_class=HTMLResponse)
+async def dismiss_photo_risk_form(
+    request: Request,
+    session: SessionDep,
+    admin: AdminDep,
+    photo_id: str,
+    tab: Annotated[str, Form()] = "",
+    requested_at: Annotated[str, Form()] = "",
+    shown: Annotated[str, Form()] = "",
+    row: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+) -> Response:
+    """Вернуться только на известную вкладку проверки."""
+    section = next((kind for kind in QUEUE_PATHS if kind == tab), ModeratedItemKind.TRADE_POINT)
+    return await _decide(
+        request, session, admin, section, shown, row, csrf_token, "photo_checked",
+        lambda: dismiss_photo_risk(session, parse_uuid(photo_id), requested_at),
+    )
 
 
 @router.post("/account/moderation/trade-points/{trade_point_id}/approve", response_class=HTMLResponse)

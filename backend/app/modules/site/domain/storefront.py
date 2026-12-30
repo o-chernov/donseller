@@ -80,12 +80,13 @@ async def load_public_identity(
     статистику кабинета или номер. Без commit.
     """
     return await load_storefront_identity(
-        session, point, now, await confirmed_phone_revision(session, point.id)
+        session, point, now, await confirmed_phone_revision(session, point.id), public_photos=True
     )
 
 
 async def load_storefront_identity(
-    session: AsyncSession, point: TradePoint, now: datetime, phone_revision: uuid.UUID | None
+    session: AsyncSession, point: TradePoint, now: datetime, phone_revision: uuid.UUID | None,
+    *, public_photos: bool = False,
 ) -> StorefrontIdentity:
     """Для предпросмотра контакт не запрашиваем. Данные точки загружены явно."""
     awards = await find_seller_awards(session, point.seller_id)
@@ -95,18 +96,24 @@ async def load_storefront_identity(
         name=point.name,
         city_name=point.city.name,
         address=point.address,
-        avatar=photo_view(point.avatar) if point.avatar else None,
+        avatar=(
+            photo_view(point.avatar, public=public_photos)
+            if point.avatar and point.avatar.withdrawn_at is None else None
+        ),
         today=hours_today(WeeklyHours.from_json(point.opening_hours), now),
         badges=tuple(StorefrontBadge(award.title, award.badge_hint) for award in awards),
         phone_revision=phone_revision,
     )
 
 
-def storefront_details(point: TradePoint) -> StorefrontDetails:
+def storefront_details(point: TradePoint, *, public_photos: bool = False) -> StorefrontDetails:
     return StorefrontDetails(
         kind=point.kind,
         description=point.description,
-        photos=tuple(photo_view(link.photo) for link in point.photo_links),
+        photos=tuple(
+            photo_view(link.photo, public=public_photos)
+            for link in point.photo_links if link.photo.withdrawn_at is None
+        ),
         location_details=point.location_details,
         hours=WeeklyHours.from_json(point.opening_hours),
         hours_note=point.opening_hours_note,

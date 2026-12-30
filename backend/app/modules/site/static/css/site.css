@@ -2506,6 +2506,18 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   color: var(--color-text);
 }
 
+.moderation-tabs {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 400px) {
+  .moderation-tabs .section-tabs__link {
+    gap: 4px;
+    padding-inline: 3px;
+    font-size: 14px;
+  }
+}
+
 .section-tabs__link[aria-current="page"] {
   border-bottom-color: var(--color-accent);
   color: var(--color-accent-hover);
@@ -2648,6 +2660,41 @@ form:has([data-blocked-choice]:checked) [type="submit"] {
   background: var(--color-neutral-soft);
   color: var(--color-text-secondary);
   font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.opinion-settings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.opinion-settings > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.opinion-settings .form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 16px;
+}
+
+.opinion-settings__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.opinion-settings__fields .form-field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.opinion-summary {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-block: 12px;
+  border-top: 1px solid var(--color-line);
   overflow-wrap: anywhere;
 }
 

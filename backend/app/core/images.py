@@ -161,3 +161,20 @@ def _webp_copy(picture: Image.Image) -> ImageCopy:
     buffer = io.BytesIO()
     picture.save(buffer, "WEBP", quality=_WEBP_QUALITY)
     return ImageCopy(width=picture.width, height=picture.height, content=buffer.getvalue())
+
+
+def verify_webp_copy(content: bytes, expected: tuple[int, int]) -> None:
+    """Проверить при переносе статический WebP, подготовленный прежним загрузчиком."""
+    if len(content) < 20 or content[:4] != b"RIFF" or content[8:12] != b"WEBP":
+        raise ImageUnreadable
+    if int.from_bytes(content[4:8], "little") + 8 != len(content):
+        raise ImageUnreadable
+    try:
+        with Image.open(io.BytesIO(content), formats=["WEBP"]) as image:
+            if image.size != expected or image.is_animated or any(
+                name in image.info for name in ("exif", "xmp", "icc_profile")
+            ):
+                raise ImageUnreadable
+            image.load()
+    except Exception as error:
+        raise ImageUnreadable from error

@@ -1,7 +1,10 @@
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.csrf import CsrfTokenInvalid
 from app.core.errors import AppError
@@ -29,7 +32,7 @@ from app.modules.photos.domain.errors import (
     PhotoTooSmall,
     PhotoUploadLimitReached,
 )
-from app.modules.photos.domain.photo import PHOTO_MAX_SIDES, PhotoSize, photo_url
+from app.modules.photos.domain.photo import PHOTO_MAX_SIDES, PhotoSize, own_published_photo_ids, photo_url
 from app.modules.photos.domain.photo_intake import MIN_SHORT_SIDE, photo_file_too_large
 from app.modules.seller_app.domain.errors import EmailNotConfirmed
 
@@ -119,14 +122,16 @@ class AvatarField:
     errors: tuple[AppError, ...]
 
 
-# Плитки — из id, без запроса к базе: после ошибки в другом поле форма
-# возвращается с теми же фото. Свои ли они, проверит сохранение
-def _photo_tiles(raw_photo_ids: Iterable[str], size: PhotoSize) -> tuple[PhotoTile, ...]:
-    photo_ids = (parse_uuid(raw_photo_id) for raw_photo_id in raw_photo_ids)
+async def _photo_tiles(
+    session: AsyncSession, seller_id: uuid.UUID, raw_photo_ids: Iterable[str], size: PhotoSize,
+) -> tuple[PhotoTile, ...]:
+    """После ошибки оставить те же плитки. Проверить весь набор одним запросом."""
+    parsed = (parse_uuid(value) for value in islice(raw_photo_ids, MAX_PHOTO_TILES))
+    photo_ids = [photo_id for photo_id in parsed if photo_id is not None]
+    published = await own_published_photo_ids(session, seller_id, photo_ids)
     return tuple(
-        PhotoTile(id=str(photo_id), url=photo_url(photo_id, size))
-        for photo_id in islice(photo_ids, MAX_PHOTO_TILES)
-        if photo_id is not None
+        PhotoTile(id=str(photo_id), url=photo_url(photo_id, size, published=photo_id in published))
+        for photo_id in photo_ids
     )
 
 
@@ -146,9 +151,11 @@ def _upload_errors(min_short_side: int) -> tuple[AppError, ...]:
     )
 
 
-def photo_field(raw_photo_ids: Iterable[str], limits: PhotoLimits) -> PhotoField:
+async def photo_field(
+    session: AsyncSession, seller_id: uuid.UUID, raw_photo_ids: Iterable[str], limits: PhotoLimits,
+) -> PhotoField:
     return PhotoField(
-        tiles=_photo_tiles(raw_photo_ids, PhotoSize.MEDIUM),
+        tiles=await _photo_tiles(session, seller_id, raw_photo_ids, PhotoSize.MEDIUM),
         min_count=limits.min_count,
         max_count=limits.max_count,
         max_side=PHOTO_MAX_SIDES[PhotoSize.LARGE],
@@ -161,8 +168,8 @@ def photo_field(raw_photo_ids: Iterable[str], limits: PhotoLimits) -> PhotoField
     )
 
 
-def avatar_field(raw_photo_id: str) -> AvatarField:
-    tiles = _photo_tiles([raw_photo_id], PhotoSize.SMALL)
+async def avatar_field(session: AsyncSession, seller_id: uuid.UUID, raw_photo_id: str) -> AvatarField:
+    tiles = await _photo_tiles(session, seller_id, [raw_photo_id], PhotoSize.SMALL)
     return AvatarField(
         tile=tiles[0] if tiles else None,
         side=AVATAR_SIDE,

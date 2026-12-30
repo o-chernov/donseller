@@ -39,7 +39,7 @@ def not_found(request: Request, current_user: CurrentUserOrNoneDep) -> Response:
 
 
 def sharing_image_url(image: PhotoView | None) -> str | None:
-    """Сохранить абсолютный адрес хранилища или дополнить локальный адрес фото."""
+    """Адрес публичного просмотра для превью ссылки за пределами сайта."""
     return urljoin(settings.FRONTEND_URL, image.large_url) if image else None
 
 

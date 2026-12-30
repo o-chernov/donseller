@@ -147,6 +147,9 @@ async def banner_hidden_reason(
     до запроса к цели. Нужен доступный товар в продаже или такой товар
     в категории этой точки. После возвращения в продажу повторное решение не нужно.
     """
+    photo = await session.get(Photo, banner.photo_id)
+    if photo is None or photo.withdrawn_at is not None:
+        return BannerHiddenReason.WITHDRAWN
     if not banner.is_enabled:
         return BannerHiddenReason.DISABLED
     target = banner_target(banner)
@@ -154,6 +157,8 @@ async def banner_hidden_reason(
         return BannerHiddenReason.MISSING_TARGET
     if banner.moderation_status != ModerationStatus.APPROVED:
         return BannerHiddenReason.NOT_APPROVED
+    if photo.needs_publication:
+        return BannerHiddenReason.PUBLISHING
     if now < banner.starts_at:
         return BannerHiddenReason.NOT_STARTED
     if now >= banner.ends_at:

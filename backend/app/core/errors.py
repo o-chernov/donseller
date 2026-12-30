@@ -7,7 +7,8 @@ from typing import Any, ClassVar
 class AppError(Exception):
     code: ClassVar[str]
     status_code: ClassVar[int]
-    field: ClassVar[str | None] = None
+    # У повторяемых групп формы имя поля зависит от конкретной строки.
+    field: str | None = None
 
     def __init__(self, **params: Any) -> None:
         super().__init__(self.code)

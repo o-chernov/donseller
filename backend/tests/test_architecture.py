@@ -56,6 +56,7 @@ def _packages_loaded_by(module_names: list[str]) -> set[str]:
     result = subprocess.run(
         [sys.executable, "-c", _PRINT_LOADED_PACKAGES, *module_names],
         cwd=BACKEND_DIR,
+        check=False,
         capture_output=True,
         text=True,
         errors="replace",
@@ -82,6 +83,13 @@ def test_worker_does_not_load_web_framework() -> None:
     assert loaded & WEB_FRAMEWORK_PACKAGES == set()
 
 
+def test_product_by_photo_clients_are_loaded_only_on_demand() -> None:
+    """Запуск сайта, воркера и импорт ядра не требуют клиентов описания и речи."""
+    loaded = _packages_loaded_by([*DOMAIN_AND_SERVICE_MODULES, *WORKER_MODULES, "app.main"])
+
+    assert loaded.isdisjoint({"openai", "httpx"})
+
+
 # Граф импортов между модулями — правила principles.md, раздел «Импорты».
 # Исходники app/core и app/modules читаются как дерево кода (ast), не
 # запускаются: так видны и импорты внутри функций. Точки сборки (main.py,
@@ -95,7 +103,7 @@ MODULES_DIR = APP_DIR / "modules"
 # ни от кого. Продуктовые — сценарии и страницы. Новый модуль нужно отнести
 # к одной из групп, иначе упадёт test_every_module_has_a_group
 BASE_MODULES = frozenset(
-    {"auth", "catalog", "cities", "photos", "seller_campaigns", "tariffs"}
+    {"auth", "catalog", "cities", "photos", "product_by_photo", "seller_campaigns", "tariffs"}
 )
 PRODUCT_MODULES = frozenset({"management_app", "seller_app", "site"})
 
@@ -291,6 +299,8 @@ VENDOR_DIR = STATIC_DIR / "vendor"
 
 # Пакеты Python и единственный файл, где их можно импортировать
 PYTHON_LIBRARY_ADAPTERS = {
+    "httpx": "app/modules/product_by_photo/features/process_job/deepseek_speech.py",
+    "openai": "app/core/compatible_ai.py",
     "jwt": "app/core/signed_tokens.py",
     "segno": "app/core/qr_code.py",
     "reportlab": "app/core/pdf_sign.py",

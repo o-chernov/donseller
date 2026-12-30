@@ -1,6 +1,4 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from conftest import (
     GOOD_PASSWORD,
     csrf_token_from,
@@ -10,6 +8,7 @@ from conftest import (
     register,
     set_cookie_headers,
 )
+from fastapi.testclient import TestClient
 
 # Регистрация: успех, ошибки полей, занятый email, CSRF, лимит по IP
 
@@ -37,7 +36,7 @@ def test_registration_creates_user_consent_event_and_session(client: TestClient)
 
     consents = query("SELECT * FROM personal_data_consents")
     assert [consent["user_id"] for consent in consents] == [user["id"]]
-    assert str(consents[0]["policy_edition"]) == "2026-12-14"
+    assert str(consents[0]["policy_edition"]) == "2026-12-26"
 
     events = query("SELECT * FROM outbox_events")
     assert [event["name"] for event in events] == ["auth.user_registered"]
